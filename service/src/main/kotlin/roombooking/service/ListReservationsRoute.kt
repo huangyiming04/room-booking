@@ -4,15 +4,19 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
+import roombooking.domain.ResourceId
 import roombooking.service.persistence.ReservationRepository
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 
 /**
- * First-day parallel task: implement GET /reservations with the repository day query.
- * Files owned by this task: this file and persistence/JdbcReservationDayQuery.kt.
+ * `GET /reservations` lists one resource's active reservations for a single UTC day.
+ *
+ * The window is `[dateT00:00:00Z, nextDayT00:00:00Z)`. A reservation is included when
+ * its interval overlaps the window, so a booking that starts the previous day and ends
+ * inside the window still appears. Cancelled reservations are excluded and the order is
+ * `startsAt` ascending, then `id` ascending.
  */
-@Suppress("UNUSED_PARAMETER")
 internal fun Route.listReservationsRoute(repository: ReservationRepository) {
     get {
         val parameters = call.request.queryParameters
@@ -28,7 +32,14 @@ internal fun Route.listReservationsRoute(repository: ReservationRepository) {
             return@get
         }
 
-        call.respond(HttpStatusCode.NotImplemented, notImplementedResponse())
+        val resourceId = ResourceId(checkNotNull(parameters["resourceId"]))
+        val day = LocalDate.parse(checkNotNull(parameters["date"]))
+        val limit = parameters["limit"]?.toInt() ?: DEFAULT_LIMIT
+        val offset = parameters["offset"]?.toInt() ?: DEFAULT_OFFSET
+
+        val reservations = repository.findByResourceAndDay(resourceId, day, limit, offset)
+
+        call.respond(HttpStatusCode.OK, reservations.toPageResponse(limit, offset))
     }
 }
 
@@ -76,3 +87,6 @@ private fun validateListQuery(
             }
         }
     }
+
+private const val DEFAULT_LIMIT = 20
+private const val DEFAULT_OFFSET = 0

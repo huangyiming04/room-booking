@@ -30,6 +30,7 @@ import roombooking.service.persistence.ReservationRepository
 import java.sql.SQLException
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
 
 class ContractTest {
@@ -282,13 +283,60 @@ class ContractTest {
         }
 
     @Test
-    fun `list remains a 501 placeholder`() =
+    fun `list returns the requested page and echoes the effective paging`() =
         testApplication {
-            configureTestApp()
+            val repository =
+                object : FakeReservationRepository() {
+                    override suspend fun findByResourceAndDay(
+                        resourceId: ResourceId,
+                        day: LocalDate,
+                        limit: Int,
+                        offset: Int,
+                    ): List<Reservation> {
+                        assertEquals("room-a", resourceId.value)
+                        assertEquals(LocalDate.parse("2026-12-03"), day)
+                        assertEquals(5, limit)
+                        assertEquals(2, offset)
+                        return listOf(sampleReservation())
+                    }
+                }
+            configureTestApp(repository)
             val response =
-                client.authorizedGet("/reservations?resourceId=room-a&date=2026-12-03")
+                client.authorizedGet("/reservations?resourceId=room-a&date=2026-12-03&limit=5&offset=2")
 
-            assertError(response, HttpStatusCode.NotImplemented, "not_implemented")
+            assertEquals(HttpStatusCode.OK, response.status)
+            val body = json.decodeFromString<ReservationPageResponse>(response.bodyAsText())
+            assertEquals(5, body.limit)
+            assertEquals(2, body.offset)
+            assertEquals(1, body.items.size)
+            assertEquals(RESERVATION_ID, body.items.single().id)
+        }
+
+    @Test
+    fun `list returns an empty page with 200 when the offset is past the total`() =
+        testApplication {
+            val repository =
+                object : FakeReservationRepository() {
+                    override suspend fun findByResourceAndDay(
+                        resourceId: ResourceId,
+                        day: LocalDate,
+                        limit: Int,
+                        offset: Int,
+                    ): List<Reservation> {
+                        assertEquals(20, limit)
+                        assertEquals(500, offset)
+                        return emptyList()
+                    }
+                }
+            configureTestApp(repository)
+            val response =
+                client.authorizedGet("/reservations?resourceId=room-a&date=2026-12-03&offset=500")
+
+            assertEquals(HttpStatusCode.OK, response.status)
+            val body = json.decodeFromString<ReservationPageResponse>(response.bodyAsText())
+            assertTrue(body.items.isEmpty())
+            assertEquals(20, body.limit)
+            assertEquals(500, body.offset)
         }
 
     @Test

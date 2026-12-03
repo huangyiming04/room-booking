@@ -320,3 +320,69 @@ text or the removed identifiers. Runtime sources and HTTP behavior are unchanged
 Local backup, hashes, review records and test output are kept under ignored
 `out/verification/content-review-fix/`; restoring the original files into a separate
 copy was verified by SHA256. PR approval and merge remain another member's action.
+## 2026-12-03 - Member B: day listing and performance evidence
+
+Author: hutingyu-nuist.
+Branch: `feat/day-listing`, based on `6b12b81`.
+
+### Scope and decisions
+
+`GET /reservations` now lists active reservations for one resource and one UTC day.
+The window is `[dayT00:00:00Z, nextDayT00:00:00Z)` and the SQL predicate is
+`starts_at < nextDay AND ends_at > day`, so a booking that begins the previous day still
+appears while one that begins exactly at the next day's midnight does not. Ordering is
+`starts_at ASC, id ASC` and the database applies `LIMIT`/`OFFSET` after the sort, so the
+route never materialises a whole day. The route applies and echoes the effective
+`limit` (default 20) and `offset` (default 0). Cancelled rows are filtered in SQL.
+
+### Performance evidence
+
+Method: `service/verify_day_query_performance.sql`, run once against a containerised
+PostgreSQL 17 with 10 000 seeded rows (50 resources, one-hour slots, no overlaps). The
+query under test is the production query for `room-7` on the UTC day 2026-12-02 with
+`LIMIT 20`. "Before" drops `reservations_resource_starts_at_idx`; "after" recreates it
+exactly as `V1__create_reservations.sql` defines it.
+
+Without the index:
+
+| Metric | Value |
+| ------ | ----- |
+| Plan | `Bitmap Heap Scan` driven by `Bitmap Index Scan on reservations_no_overlap` |
+| Buffers | 149 shared hits |
+| Planning time | 0.261 ms |
+| Execution time | 0.211 ms |
+
+With the index:
+
+| Metric | Value |
+| ------ | ----- |
+| Plan | `Index Scan using reservations_resource_starts_at_idx`, then `Incremental Sort` |
+| Buffers | 32 shared hits + 2 reads |
+| Planning time | 0.228 ms |
+| Execution time | 0.063 ms |
+
+Interpretation: at this size the query does not fall back to a sequential scan, because
+the exclusion constraint already provides a GiST index on `resource_id`. The btree index
+still cuts execution time by about 3.3x and buffer accesses by about 4.4x: it covers
+`(resource_id, starts_at)` in one structure, so the planner can skip the bitmap heap
+scan and the full sort. The effect is an ordering-and-I/O win, not a scan-type win.
+
+Change made as a result: none to the schema. `V1` already ships the index, so the
+conditional `V2` migration in the task does not apply; the measurement confirmed the
+existing definition is the one the planner picks.
+
+### Verification
+
+`./gradlew build` passes with 36 service tests, all integration tests executing against
+PostgreSQL through Testcontainers. The contract tests assert the paging passthrough and
+that an offset past the total returns `200` with an empty `items` array. The day-query
+tests cover the next-day boundary, the previous-day overlap, the cancelled exclusion,
+`limit`/`offset` paging and the `id` tie-break; the tie-break test lifts the exclusion
+constraint inside its own container, because two active reservations for one resource
+cannot otherwise share a start.
+
+### Open items
+
+- The end-to-end "cancelled reservation disappears from the day listing" path still
+  needs issue #3 to land; the query-level filter is already tested.
+- Raised service coverage floor is unchanged; revisit once cancellation lands.
