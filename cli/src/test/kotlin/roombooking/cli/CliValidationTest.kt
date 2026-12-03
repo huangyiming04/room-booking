@@ -14,7 +14,7 @@ class CliValidationTest {
 
     @Test
     fun `get and cancel require canonical UUID values`() {
-        for (name in listOf("get", "cancel")) {
+        for (name in listOf("show", "cancel")) {
             assertEquals(
                 id,
                 (CommandParser.parse(listOf(name, "--id", id.uppercase()), env)).let {
@@ -50,9 +50,9 @@ class CliValidationTest {
     @Test
     fun `public health does not require a token but reservations do`() {
         assertEquals("", (CommandParser.parse(listOf("health"), emptyMap()) as Command.Health).token)
-        assertThrows(UsageException::class.java) { CommandParser.parse(listOf("get", "--id", id), emptyMap()) }
+        assertThrows(UsageException::class.java) { CommandParser.parse(listOf("show", "--id", id), emptyMap()) }
         for (token in listOf("", " ", "abc\r\nX: y")) {
-            assertThrows(UsageException::class.java) { CommandParser.parse(listOf("get", "--id", id, "--token", token), env) }
+            assertThrows(UsageException::class.java) { CommandParser.parse(listOf("show", "--id", id, "--token", token), env) }
         }
     }
 
@@ -69,7 +69,7 @@ class CliValidationTest {
     fun `environment options are overridden explicitly and UTC dates are strict`() {
         val command =
             CommandParser.parse(
-                listOf("get", "--id", id, "--base-url", "https://example.test/api/", "--token", "explicit"),
+                listOf("show", "--id", id, "--base-url", "https://example.test/api/", "--token", "explicit"),
                 env + ("ROOM_BOOKING_BASE_URL" to "http://localhost:8081"),
             ) as Command.Get
         assertEquals("https://example.test/api/", command.baseUrl)
@@ -81,7 +81,15 @@ class CliValidationTest {
 
     @Test
     fun `help is available offline without constructing a client`() {
-        for (args in listOf(emptyList(), listOf("--help"), listOf("-h"), listOf("create", "--help"))) {
+        for (args in listOf(
+            emptyList(),
+            listOf("--help"),
+            listOf("-h"),
+            listOf("add", "--help"),
+            listOf("show", "--help"),
+            listOf("list", "--help"),
+            listOf("cancel", "--help"),
+        )) {
             val output = ByteArrayOutputStream()
             val cli = Cli(PrintStream(output), env = emptyMap()) { _, _ -> error("Help must not use HTTP") }
             assertEquals(0, cli.run(args))
@@ -90,7 +98,7 @@ class CliValidationTest {
     }
 
     @Test
-    fun `invalid local input exits two without constructing a client`() {
+    fun `invalid local input exits one without constructing a client`() {
         val output = ByteArrayOutputStream()
         val errors = ByteArrayOutputStream()
         var connected = false
@@ -99,7 +107,7 @@ class CliValidationTest {
                 connected = true
                 error("Must not connect")
             }
-        assertEquals(2, cli.run(listOf("cancel", "--id", "bad")))
+        assertEquals(1, cli.run(listOf("cancel", "--id", "bad")))
         assertFalse(connected)
         assertEquals("", output.toString())
         assertTrue(errors.toString().contains("UUID"))
@@ -109,7 +117,7 @@ class CliValidationTest {
     fun `create rejects reversed intervals and overlong fields before transport`() {
         val args =
             listOf(
-                "create",
+                "add",
                 "--resource-id",
                 "room-a",
                 "--owner",
@@ -126,5 +134,18 @@ class CliValidationTest {
             modified[modified.indexOf("--$name") + 1] = value
             assertThrows(UsageException::class.java) { CommandParser.parse(modified, env) }
         }
+    }
+
+    @Test
+    fun `URL environment follows explicit primary legacy default precedence`() {
+        fun url(
+            values: Map<String, String>,
+            options: List<String> = emptyList(),
+        ) = CommandParser.parse(listOf("health") + options, values).baseUrl
+        val values = mapOf("ROOM_BOOKING_URL" to "http://localhost:8082", "ROOM_BOOKING_BASE_URL" to "http://localhost:8083")
+        assertEquals("http://localhost:8082", url(values))
+        assertEquals("http://localhost:8083", url(values - "ROOM_BOOKING_URL"))
+        assertEquals("http://localhost:8080", url(emptyMap()))
+        assertEquals("http://localhost:8084", url(values, listOf("--base-url", "http://localhost:8084")))
     }
 }

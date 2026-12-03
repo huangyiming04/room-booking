@@ -1,9 +1,19 @@
 package roombooking.cli
 
-import com.sun.net.httpserver.HttpServer
-import java.net.InetSocketAddress
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.call
+import io.ktor.server.request.httpMethod
+import io.ktor.server.request.path
+import io.ktor.server.request.queryString
+import io.ktor.server.request.receiveText
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.route
+import io.ktor.server.routing.routing
+import io.ktor.server.testing.TestApplication
+import kotlinx.coroutines.runBlocking
 import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.Executors
 
 internal data class RecordedRequest(
     val method: String,
@@ -13,50 +23,43 @@ internal data class RecordedRequest(
     val body: String,
 )
 
-/** Real loopback HTTP, with no database or dependency on another member's endpoint. */
+/** In-process Ktor testApplication stub; no socket, database or running service. */
 internal class HttpFixture(
     private val status: Int,
     private val response: String,
-    private val delayMillis: Long = 0,
     private val headers: Map<String, String> = emptyMap(),
 ) : AutoCloseable {
     val requests = ConcurrentLinkedQueue<RecordedRequest>()
-    private val executor = Executors.newCachedThreadPool()
-    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-    val baseUrl: String get() = "http://127.0.0.1:${server.address.port}"
-
-    init {
-        server.executor = executor
-        server.createContext("/") { exchange ->
-            try {
-                requests.add(
-                    RecordedRequest(
-                        exchange.requestMethod,
-                        exchange.requestURI.path,
-                        exchange.requestURI.rawQuery,
-                        exchange.requestHeaders.getFirst("Authorization"),
-                        exchange.requestBody.bufferedReader().use { it.readText() },
-                    ),
-                )
-                if (delayMillis > 0) Thread.sleep(delayMillis)
-                exchange.responseHeaders.set("Content-Type", "application/json")
-                headers.forEach { (key, value) -> exchange.responseHeaders.set(key, value) }
-                val bytes = response.toByteArray(Charsets.UTF_8)
-                exchange.sendResponseHeaders(status, if (status == 204) -1 else bytes.size.toLong())
-                if (status != 204) exchange.responseBody.write(bytes)
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-            } catch (_: java.io.IOException) {
-                // A timed-out client may close before the test response is written.
-            } finally {
-                exchange.close()
+    val baseUrl = "http://localhost"
+    private val application =
+        TestApplication {
+            application {
+                routing {
+                    route("/{path...}") {
+                        handle {
+                            requests.add(
+                                RecordedRequest(
+                                    call.request.httpMethod.value,
+                                    call.request.path(),
+                                    call.request.queryString(),
+                                    call.request.headers["Authorization"],
+                                    call.receiveText(),
+                                ),
+                            )
+                            headers.forEach { (key, value) -> call.response.headers.append(key, value) }
+                            call.respondText(response, ContentType.Application.Json, HttpStatusCode.fromValue(status))
+                        }
+                    }
+                }
             }
         }
-        server.start()
+    val engine: HttpClientEngine get() = application.client.engine
+
+    init {
+        runBlocking { application.start() }
     }
 
     override fun close() {
-        server.stop(0)
-        executor.shutdownNow()
+        runBlocking { application.stop() }
     }
 }

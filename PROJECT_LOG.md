@@ -252,3 +252,52 @@ paths currently use client fixtures because the corresponding baseline server
 routes still return 501. Run integrated persistence and command checks after B/C
 land their changes. Another member must review and merge under `BRANCHING.md`;
 release tags remain in C's scope.
+
+## 2026-12-03 - Align Member A CLI with Issue #1 and review
+
+The initial client contribution used command names and exit codes inherited from
+the skeleton instead of the task issue. This revision follows Issue #1 and the
+review on PR #5. Latest main `6b12b81` was merged into the existing feature branch
+before editing, preserving the open PR and its review history.
+
+### Changes
+
+- Primary commands are `add`, `list`, `show`, `cancel`, each with offline help.
+  `create` and `get` remain compatibility aliases.
+- Exit codes are exactly 0 success, 1 usage, 2 service rejection, 3 unavailable
+  or timed out, and 4 response contract mismatch. HTTP 4xx/5xx are rejections;
+  unexpected success statuses, redirects, malformed success bodies and invalid
+  page/domain data return 4 without success output.
+- URL precedence is `--base-url`, `ROOM_BOOKING_URL`, legacy
+  `ROOM_BOOKING_BASE_URL`, then `http://localhost:8080`.
+- Unavailable diagnostics include the target URL and cause. Timeouts still leave
+  write outcomes unconfirmed and never automatically retry mutations.
+- Table cells escape backslash, pipe, tab, CR and LF, preserving one output row
+  per reservation even when a purpose contains `a|b` followed by a newline.
+- JVM HTTP tests now use an in-process Ktor TestApplication stub without opening
+  ports. MockEngine deterministically injects refusal, DNS and timeout failures;
+  no sleep is used in those tests. Test-only dependencies use the existing Ktor
+  version and the CLI dependency lock was regenerated.
+- CI now builds the installed CLI, runs `cli/verify_cli.py` and uploads its JSON
+  results. The script clears both primary and legacy URL environment variables.
+- README, command reference and report chapter now describe the task contract.
+
+### Verification
+
+`gradlew.bat clean build :cli:installDist` passed on the project-local JDK 25.0.2.
+All module lint and existing coverage gates passed. CLI: 55 tests, zero failures,
+errors or skips; coverage 347/372 lines (93.28%) and 152/179 branches (84.92%).
+Across modules there are 99 test results: 92 passing and 7 PostgreSQL integration
+skips; unchanged domain/service tasks reused Gradle cache results. PostgreSQL
+behavior is still pending real integration after the other service changes.
+
+`python cli/verify_cli.py` passed 21 fresh-JVM checks using the updated command
+names and 0-4 exit codes, including the default request timeout and one POST.
+Raw revision logs, original source archive/SHA256, metrics and recovery check are
+kept in ignored `out/verification/review-fix/`. The primary process JSON includes
+the installed distribution JAR SHA256 values.
+
+The preceding log entry is historical evidence of the first implementation;
+its 0-7 exit mapping is superseded by this revision. PR #5 requires another
+member's approval and merge; no review approval or integrated B/C success is
+claimed by these local checks.

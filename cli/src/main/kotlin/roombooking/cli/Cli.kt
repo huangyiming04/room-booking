@@ -2,6 +2,7 @@ package roombooking.cli
 
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.SerializationException
 import roombooking.domain.Reservation
 import java.io.IOException
 import java.io.PrintStream
@@ -38,23 +39,46 @@ class Cli(
             exception.details.forEach { detail ->
                 err.println(safe(listOfNotNull(detail.field, detail.issue, detail.message).joinToString(": "), command.token))
             }
-            ExitCode.forHttpStatus(exception.status)
-        } catch (_: HttpRequestTimeoutException) {
-            unavailable()
-        } catch (_: IOException) {
-            unavailable()
-        } catch (_: UnresolvedAddressException) {
-            unavailable()
+            ExitCode.REJECTED
+        } catch (exception: InvalidResponseException) {
+            invalidResponse()
+        } catch (exception: SerializationException) {
+            invalidResponse()
+        } catch (exception: HttpRequestTimeoutException) {
+            unavailable(command.baseUrl, command.token, exception)
+        } catch (exception: IOException) {
+            unavailable(command.baseUrl, command.token, exception)
+        } catch (exception: UnresolvedAddressException) {
+            unavailable(command.baseUrl, command.token, exception)
         } catch (_: Exception) {
-            err.println("invalid_response: The service response could not be processed. No result is confirmed.")
-            ExitCode.FAILURE
+            invalidResponse()
         }
     }
 
-    private fun unavailable(): Int {
+    private fun invalidResponse(): Int {
+        err.println("invalid_response: The service response does not match the contract. No result is confirmed.")
+        return ExitCode.INVALID_RESPONSE
+    }
+
+    private fun unavailable(
+        baseUrl: String,
+        token: String,
+        exception: Exception,
+    ): Int {
+        val cause = generateSequence<Throwable>(exception) { it.cause }.last()
+        val reason =
+            when (cause) {
+                is HttpRequestTimeoutException -> "request timed out"
+                is java.net.ConnectException -> "connection refused or failed"
+                is java.net.UnknownHostException, is UnresolvedAddressException -> "DNS resolution failed"
+                else -> cause.message ?: cause.javaClass.simpleName
+            }
         err.println(
-            "service_unavailable: Connection failed or timed out. Check the service and --base-url. " +
-                "No result is confirmed; use get/list before retrying a mutation.",
+            safe(
+                "service_unavailable: $baseUrl: $reason. " +
+                    "No result is confirmed; use show/list before retrying a mutation.",
+                token,
+            ),
         )
         return ExitCode.UNAVAILABLE
     }
@@ -120,9 +144,25 @@ class Cli(
                 reservation.period.startsAt.toString(),
                 reservation.period.endsAt.toString(),
                 reservation.purpose,
-            ).joinToString("\t") { safe(it) },
+            ).joinToString(" | ") { escapeCell(it) },
         )
     }
+
+    private fun escapeCell(text: String): String =
+        buildString {
+            text.forEach { character ->
+                append(
+                    when (character) {
+                        '\\' -> "\\\\"
+                        '|' -> "\\|"
+                        '\t' -> "\\t"
+                        '\r' -> "\\r"
+                        '\n' -> "\\n"
+                        else -> if (character.isISOControl()) " " else character.toString()
+                    },
+                )
+            }
+        }
 
     private fun safe(
         text: String,
@@ -133,6 +173,6 @@ class Cli(
     }
 
     private companion object {
-        val COMMANDS = setOf("health", "create", "get", "list", "cancel")
+        val COMMANDS = setOf("health", "add", "show", "create", "get", "list", "cancel")
     }
 }

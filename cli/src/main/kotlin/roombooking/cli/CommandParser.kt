@@ -21,13 +21,13 @@ object CommandParser {
 
         Commands:
           health
-          create --resource-id <id> --owner <name> --purpose <text> --starts-at <timestamp> --ends-at <timestamp>
-          get --id <reservation-id>
+          add --resource-id <id> --owner <name> --purpose <text> --starts-at <timestamp> --ends-at <timestamp>
+          show --id <reservation-id>
           list --resource-id <id> --date <yyyy-mm-dd> [--limit <1..100>] [--offset <n>]
           cancel --id <reservation-id>
 
         Global options:
-          --base-url <url>   default: $DEFAULT_BASE_URL or ROOM_BOOKING_BASE_URL
+          --base-url <url>   default: $DEFAULT_BASE_URL or ROOM_BOOKING_URL
           --token <token>    required for reservations, or ROOM_BOOKING_TOKEN
           --help            print usage without connecting to the service
         """.trimIndent()
@@ -37,12 +37,13 @@ object CommandParser {
         env: Map<String, String> = System.getenv(),
     ): Command {
         val commandName = args.firstOrNull() ?: throw UsageException(usage)
-        if (commandName !in setOf("health", "create", "get", "list", "cancel")) {
+        if (commandName !in setOf("health", "add", "show", "create", "get", "list", "cancel")) {
             throw UsageException("Unknown command: $commandName\n\n$usage")
         }
         val options = parseOptions(args.drop(1))
         val baseUrl =
             options["base-url"]
+                ?: env["ROOM_BOOKING_URL"]
                 ?: env["ROOM_BOOKING_BASE_URL"]
                 ?: DEFAULT_BASE_URL
         val token =
@@ -60,7 +61,7 @@ object CommandParser {
                 Command.Health(baseUrl, token)
             }
 
-            "create" -> {
+            "add", "create" -> {
                 ensureOnly(
                     options,
                     GLOBAL_OPTIONS + setOf("resource-id", "owner", "purpose", "starts-at", "ends-at"),
@@ -81,7 +82,7 @@ object CommandParser {
                 )
             }
 
-            "get" -> {
+            "show", "get" -> {
                 ensureOnly(options, GLOBAL_OPTIONS + "id")
                 Command.Get(baseUrl, token, reservationId(options))
             }

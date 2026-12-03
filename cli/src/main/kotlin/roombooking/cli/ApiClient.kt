@@ -2,6 +2,7 @@ package roombooking.cli
 
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -34,10 +35,13 @@ class ApiClient(
     baseUrl: String,
     token: String,
     requestTimeoutMillis: Long = 5_000,
+    engine: HttpClientEngine? = null,
 ) : AutoCloseable {
     private val root = baseUrl.trimEnd('/')
+    private val transport = engine ?: CIO.create()
+    private val ownsTransport = engine == null
     private val client =
-        HttpClient(CIO) {
+        HttpClient(transport) {
             install(HttpTimeout) {
                 this.requestTimeoutMillis = requestTimeoutMillis
                 connectTimeoutMillis = minOf(2_000, requestTimeoutMillis)
@@ -92,6 +96,7 @@ class ApiClient(
 
     override fun close() {
         client.close()
+        if (ownsTransport) transport.close()
     }
 
     private suspend inline fun <reified T> getBody(url: String): T =
@@ -104,7 +109,7 @@ class ApiClient(
         if (status.value == expected) {
             return this
         }
-        if (status.isSuccess()) {
+        if (status.isSuccess() || status.value in 300..399) {
             throw InvalidResponseException()
         }
         val error = runCatching { body<ErrorResponseDto>() }.getOrNull()
