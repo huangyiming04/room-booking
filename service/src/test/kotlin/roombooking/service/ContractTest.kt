@@ -264,6 +264,16 @@ class ContractTest {
         }
 
     @Test
+    fun `get with a malformed id returns 400 validation_failed`() =
+        testApplication {
+            configureTestApp()
+            val response = client.authorizedGet("/reservations/$MALFORMED_ID")
+
+            val error = assertError(response, HttpStatusCode.BadRequest, "validation_failed")
+            assertTrue(error.details.any { it.field == "id" && it.issue == "invalid_format" })
+        }
+
+    @Test
     fun `get existing reservation returns 200 with the reservation body`() =
         testApplication {
             val repository =
@@ -386,6 +396,16 @@ class ContractTest {
         }
 
     @Test
+    fun `cancel with a malformed id returns 400 validation_failed`() =
+        testApplication {
+            configureTestApp()
+            val response = client.authorizedDelete("/reservations/$MALFORMED_ID")
+
+            val error = assertError(response, HttpStatusCode.BadRequest, "validation_failed")
+            assertTrue(error.details.any { it.field == "id" && it.issue == "invalid_format" })
+        }
+
+    @Test
     fun `cancel without a token returns 401`() =
         testApplication {
             configureTestApp()
@@ -486,5 +506,6 @@ class ContractTest {
 
     private companion object {
         const val RESERVATION_ID = "11111111-1111-1111-1111-111111111111"
+        const val MALFORMED_ID = "not-a-uuid"
     }
 }

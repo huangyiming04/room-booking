@@ -215,15 +215,21 @@ Errors: `400`, `401`, `500`.
 
 Returns one reservation, including cancelled ones.
 
+The `{id}` path parameter must be a UUID. A value of the wrong shape returns
+`400 validation_failed` with an `id` / `invalid_format` detail.
+
 Response `200` with the reservation object.
 
-Errors: `401`, `404`, `500`.
+Errors: `400`, `401`, `404`, `500`.
 
 ### DELETE /reservations/{id}
 
 Cancels a reservation. The operation is idempotent: cancelling an already cancelled
 reservation returns `204` again. The reservation is not deleted.
 
+The `{id}` path parameter must be a UUID. A value of the wrong shape returns
+`400 validation_failed` with an `id` / `invalid_format` detail.
+
 Response `204`, no body.
 
-Errors: `401`, `404`, `500`.
+Errors: `400`, `401`, `404`, `500`.
