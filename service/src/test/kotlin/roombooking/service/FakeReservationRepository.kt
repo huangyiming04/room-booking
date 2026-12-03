@@ -17,6 +17,7 @@ open class FakeReservationRepository(
         error("create is not stubbed")
     },
     private val findByIdHandler: suspend (ReservationId) -> Reservation? = { null },
+    private val cancelHandler: suspend (ReservationId) -> Boolean = { false },
 ) : ReservationRepository {
     override suspend fun create(
         draft: ReservationDraft,
@@ -25,7 +26,7 @@ open class FakeReservationRepository(
 
     override suspend fun findById(id: ReservationId): Reservation? = findByIdHandler(id)
 
-    override suspend fun cancel(id: ReservationId): Boolean = TODO("Cancellation is not part of the shared trunk tests")
+    override suspend fun cancel(id: ReservationId): Boolean = cancelHandler(id)
 
     override suspend fun findByResourceAndDay(
         resourceId: ResourceId,

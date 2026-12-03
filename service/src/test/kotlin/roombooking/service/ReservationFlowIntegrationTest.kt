@@ -1,6 +1,7 @@
 package roombooking.service
 
 import io.ktor.client.HttpClient
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -17,6 +18,7 @@ import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
@@ -71,6 +73,66 @@ class ReservationFlowIntegrationTest {
             assertTrue(error.error.details.isEmpty())
         }
 
+    @Test
+    fun `cancel keeps the reservation and marks it cancelled`() =
+        testApplication {
+            configureProductionApp()
+            val created = client.createReservation("room-flow-cancel-status")
+
+            val cancelResponse = client.authorizedDelete("/reservations/${created.id}")
+            assertEquals(HttpStatusCode.NoContent, cancelResponse.status)
+            assertEquals("", cancelResponse.bodyAsText())
+
+            val getResponse = client.authorizedGet("/reservations/${created.id}")
+            assertEquals(HttpStatusCode.OK, getResponse.status)
+            val fetched = json.decodeFromString<ReservationResponse>(getResponse.bodyAsText())
+            assertEquals("CANCELLED", fetched.status)
+            assertEquals(created.startsAt, fetched.startsAt)
+            assertEquals(created.endsAt, fetched.endsAt)
+        }
+
+    @Test
+    fun `cancelling twice succeeds`() =
+        testApplication {
+            configureProductionApp()
+            val created = client.createReservation("room-flow-cancel-twice")
+
+            assertEquals(HttpStatusCode.NoContent, client.authorizedDelete("/reservations/${created.id}").status)
+            assertEquals(HttpStatusCode.NoContent, client.authorizedDelete("/reservations/${created.id}").status)
+        }
+
+    @Test
+    fun `booking the same interval again after cancellation succeeds`() =
+        testApplication {
+            configureProductionApp()
+            val body = createBody(resourceId = "room-flow-rebook", startsAt = START, endsAt = END)
+
+            val firstResponse = client.authorizedPost(body)
+            assertEquals(HttpStatusCode.Created, firstResponse.status)
+            val first = json.decodeFromString<ReservationResponse>(firstResponse.bodyAsText())
+            assertEquals(HttpStatusCode.NoContent, client.authorizedDelete("/reservations/${first.id}").status)
+
+            val secondResponse = client.authorizedPost(body)
+            assertEquals(HttpStatusCode.Created, secondResponse.status)
+            val second = json.decodeFromString<ReservationResponse>(secondResponse.bodyAsText())
+            assertNotEquals(first.id, second.id)
+            assertEquals("ACTIVE", second.status)
+        }
+
+    @Test
+    fun `cancelled reservation does not appear in the day listing`() =
+        testApplication {
+            configureProductionApp()
+            val created = client.createReservation("room-flow-cancel-listing")
+            assertEquals(HttpStatusCode.NoContent, client.authorizedDelete("/reservations/${created.id}").status)
+
+            val listResponse =
+                client.authorizedGet("/reservations?resourceId=room-flow-cancel-listing&date=2099-01-01")
+            assertEquals(HttpStatusCode.OK, listResponse.status)
+            val page = json.decodeFromString<ReservationPageResponse>(listResponse.bodyAsText())
+            assertTrue(page.items.isEmpty(), "the cancelled reservation must not be listed")
+        }
+
     private fun ApplicationTestBuilder.configureProductionApp() {
         environment {
             config =
@@ -98,6 +160,17 @@ class ReservationFlowIntegrationTest {
         get(path) {
             header(HttpHeaders.Authorization, "Bearer $TOKEN")
         }
+
+    private suspend fun HttpClient.authorizedDelete(path: String): HttpResponse =
+        delete(path) {
+            header(HttpHeaders.Authorization, "Bearer $TOKEN")
+        }
+
+    private suspend fun HttpClient.createReservation(resourceId: String): ReservationResponse {
+        val response = authorizedPost(createBody(resourceId = resourceId, startsAt = START, endsAt = END))
+        assertEquals(HttpStatusCode.Created, response.status)
+        return json.decodeFromString(response.bodyAsText())
+    }
 
     private fun createBody(
         resourceId: String,
