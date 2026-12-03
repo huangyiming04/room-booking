@@ -19,7 +19,7 @@ val jacocoVersion = libs.versions.jacoco.get()
 val coverageFloors =
     mapOf(
         "domain" to "0.56".toBigDecimal(),
-        "service" to "0.47".toBigDecimal(),
+        "service" to "0.57".toBigDecimal(),
         "cli" to "0.44".toBigDecimal(),
     )
 
