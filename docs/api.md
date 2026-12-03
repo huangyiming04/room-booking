@@ -33,9 +33,13 @@ public.
 ## Timestamps
 
 - All timestamps are ISO 8601 / RFC 3339 values with an explicit offset.
-- Requests may use any offset; the service normalizes to UTC.
+- Requests may use any offset and higher precision. The service normalizes to UTC
+  and truncates (rounds down) to whole microseconds before validation and storage.
 - Responses always use UTC with the `Z` designator, for example
   `2026-12-03T09:00:00Z`.
+- Response timestamps never carry more than six fractional digits. Trailing zeros
+  are omitted. For example, an input of `2026-12-03T09:00:00.123456789Z` is stored
+  and returned as `2026-12-03T09:00:00.123456Z`.
 - A reservation covers the half-open interval `[startsAt, endsAt)`. The start is
   included, the end is excluded. Two reservations that only touch at a boundary do
   not overlap.

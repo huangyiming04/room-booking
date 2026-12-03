@@ -44,8 +44,8 @@ class ReservationFlowIntegrationTest {
                 json.decodeFromString<ReservationResponse>(createdResponse.bodyAsText())
             assertEquals("room-flow-a", created.resourceId)
             assertEquals("alice", created.owner)
-            assertEquals(START, created.startsAt)
-            assertEquals(END, created.endsAt)
+            assertEquals(START_STORED, created.startsAt)
+            assertEquals(END_STORED, created.endsAt)
             assertEquals("ACTIVE", created.status)
             assertEquals("/reservations/${created.id}", location)
 
@@ -116,8 +116,10 @@ class ReservationFlowIntegrationTest {
 
     companion object {
         private const val TOKEN = "integration-token"
-        private const val START = "2099-01-01T09:00:00Z"
-        private const val END = "2099-01-01T10:00:00Z"
+        private const val START = "2099-01-01T09:00:00.123456789Z"
+        private const val END = "2099-01-01T10:00:00.987654321Z"
+        private const val START_STORED = "2099-01-01T09:00:00.123456Z"
+        private const val END_STORED = "2099-01-01T10:00:00.987654Z"
 
         private val json =
             Json {

@@ -14,6 +14,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import roombooking.domain.ReservationId
 import roombooking.domain.ReservationRules
+import roombooking.domain.toMicrosecondPrecision
 import roombooking.service.persistence.ReservationRepository
 import java.sql.SQLException
 import java.time.Clock
@@ -61,7 +62,7 @@ private fun Route.createReservationRoute(
             return@post
         }
 
-        val now = Instant.now(clock)
+        val now = Instant.now(clock).toMicrosecondPrecision()
         val domain = ReservationRules.validate(validation.draft, now)
         if (domain.hasInvalid) {
             call.respondValidation(domain.violations.map { it.toRequestViolation() })

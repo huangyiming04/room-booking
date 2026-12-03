@@ -3,8 +3,9 @@ info:
   title: Room Booking API
   version: 1.0.0
   description: |
-    Reservation API for shared resources. Timestamps are ISO 8601 UTC in responses
-    and half-open intervals are used: [startsAt, endsAt).
+    Reservation API for shared resources. Timestamps are ISO 8601 UTC in responses,
+    truncated to microsecond precision, and half-open intervals are used:
+    [startsAt, endsAt).
 servers:
   - url: http://localhost:8080
 security:
@@ -222,10 +223,12 @@ components:
         startsAt:
           type: string
           format: date-time
+          description: ISO 8601 timestamp; normalized to UTC and truncated to microseconds.
           example: "2026-12-03T09:00:00Z"
         endsAt:
           type: string
           format: date-time
+          description: ISO 8601 timestamp; normalized to UTC and truncated to microseconds.
           example: "2026-12-03T10:00:00Z"
     Reservation:
       type: object
@@ -243,15 +246,18 @@ components:
         startsAt:
           type: string
           format: date-time
+          description: ISO 8601 UTC timestamp with at most microsecond precision.
         endsAt:
           type: string
           format: date-time
+          description: ISO 8601 UTC timestamp with at most microsecond precision.
         status:
           type: string
           enum: [ACTIVE, CANCELLED]
         createdAt:
           type: string
           format: date-time
+          description: ISO 8601 UTC timestamp with at most microsecond precision.
     ReservationPage:
       type: object
       required: [items, limit, offset]

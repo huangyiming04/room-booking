@@ -8,6 +8,7 @@ import roombooking.domain.ReservationId
 import roombooking.domain.ReservationStatus
 import roombooking.domain.ResourceId
 import roombooking.domain.TimeRange
+import roombooking.domain.toMicrosecondPrecision
 import java.sql.ResultSet
 import java.time.Instant
 import java.time.LocalDate
@@ -28,16 +29,19 @@ class JdbcReservationRepository(
     ): Reservation =
         withContext(Dispatchers.IO) {
             val id = UUID.randomUUID()
+            val startsAt = draft.startsAt.toMicrosecondPrecision()
+            val endsAt = draft.endsAt.toMicrosecondPrecision()
+            val storedCreatedAt = createdAt.toMicrosecondPrecision()
             dataSource.connection.use { connection ->
                 connection.prepareStatement(INSERT_SQL).use { statement ->
                     statement.setObject(1, id)
                     statement.setString(2, draft.resourceId)
                     statement.setString(3, draft.owner)
                     statement.setString(4, draft.purpose)
-                    statement.setObject(5, draft.startsAt.atOffset(ZoneOffset.UTC))
-                    statement.setObject(6, draft.endsAt.atOffset(ZoneOffset.UTC))
+                    statement.setObject(5, startsAt.atOffset(ZoneOffset.UTC))
+                    statement.setObject(6, endsAt.atOffset(ZoneOffset.UTC))
                     statement.setString(7, ReservationStatus.ACTIVE.name)
-                    statement.setObject(8, createdAt.atOffset(ZoneOffset.UTC))
+                    statement.setObject(8, storedCreatedAt.atOffset(ZoneOffset.UTC))
                     statement.executeUpdate()
                 }
             }
@@ -46,8 +50,8 @@ class JdbcReservationRepository(
                 resourceId = ResourceId(draft.resourceId),
                 owner = draft.owner,
                 purpose = draft.purpose,
-                period = TimeRange(draft.startsAt, draft.endsAt),
-                createdAt = createdAt,
+                period = TimeRange(startsAt, endsAt),
+                createdAt = storedCreatedAt,
                 status = ReservationStatus.ACTIVE,
             )
         }
@@ -82,10 +86,10 @@ class JdbcReservationRepository(
             purpose = getString("purpose"),
             period =
                 TimeRange(
-                    startsAt = getObject("starts_at", OffsetDateTime::class.java).toInstant(),
-                    endsAt = getObject("ends_at", OffsetDateTime::class.java).toInstant(),
+                    startsAt = getObject("starts_at", OffsetDateTime::class.java).toInstant().toMicrosecondPrecision(),
+                    endsAt = getObject("ends_at", OffsetDateTime::class.java).toInstant().toMicrosecondPrecision(),
                 ),
-            createdAt = getObject("created_at", OffsetDateTime::class.java).toInstant(),
+            createdAt = getObject("created_at", OffsetDateTime::class.java).toInstant().toMicrosecondPrecision(),
             status = ReservationStatus.valueOf(getString("status")),
         )
 

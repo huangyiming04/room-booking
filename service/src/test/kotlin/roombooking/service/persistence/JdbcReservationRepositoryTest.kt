@@ -27,10 +27,13 @@ class JdbcReservationRepositoryTest {
                 resourceId = "room-b",
                 owner = "bob",
                 purpose = "Retrospective",
-                startsAt = Instant.parse("2026-12-04T09:00:00Z"),
-                endsAt = Instant.parse("2026-12-04T10:00:00Z"),
+                startsAt = Instant.parse("2026-12-04T09:00:00.123456789Z"),
+                endsAt = Instant.parse("2026-12-04T10:00:00.987654321Z"),
             )
-        val createdAt = Instant.parse("2026-12-01T12:00:00Z")
+        val createdAt = Instant.parse("2026-12-01T12:00:00.111222333Z")
+        val expectedStartsAt = Instant.parse("2026-12-04T09:00:00.123456Z")
+        val expectedEndsAt = Instant.parse("2026-12-04T10:00:00.987654Z")
+        val expectedCreatedAt = Instant.parse("2026-12-01T12:00:00.111222Z")
 
         val created = runBlocking { repository.create(draft, createdAt) }
         val loaded = runBlocking { repository.findById(created.id) }
@@ -40,9 +43,12 @@ class JdbcReservationRepositoryTest {
         assertEquals("room-b", loaded.resourceId.value)
         assertEquals("bob", loaded.owner)
         assertEquals("Retrospective", loaded.purpose)
-        assertEquals(draft.startsAt, loaded.period.startsAt)
-        assertEquals(draft.endsAt, loaded.period.endsAt)
-        assertEquals(createdAt, loaded.createdAt)
+        assertEquals(expectedStartsAt, created.period.startsAt)
+        assertEquals(expectedEndsAt, created.period.endsAt)
+        assertEquals(expectedCreatedAt, created.createdAt)
+        assertEquals(expectedStartsAt, loaded.period.startsAt)
+        assertEquals(expectedEndsAt, loaded.period.endsAt)
+        assertEquals(expectedCreatedAt, loaded.createdAt)
     }
 
     @Test

@@ -2,6 +2,7 @@ package roombooking.service
 
 import kotlinx.serialization.Serializable
 import roombooking.domain.Reservation
+import roombooking.domain.toMicrosecondPrecision
 
 @Serializable
 data class ReservationResponse(
@@ -28,10 +29,10 @@ fun Reservation.toResponse(): ReservationResponse =
         resourceId = resourceId.value,
         owner = owner,
         purpose = purpose,
-        startsAt = period.startsAt.toString(),
-        endsAt = period.endsAt.toString(),
+        startsAt = period.startsAt.toMicrosecondPrecision().toString(),
+        endsAt = period.endsAt.toMicrosecondPrecision().toString(),
         status = status.name,
-        createdAt = createdAt.toString(),
+        createdAt = createdAt.toMicrosecondPrecision().toString(),
     )
 
 fun List<Reservation>.toPageResponse(

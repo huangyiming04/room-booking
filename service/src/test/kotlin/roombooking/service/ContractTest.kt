@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import roombooking.domain.Reservation
+import roombooking.domain.ReservationDraft
 import roombooking.domain.ReservationId
 import roombooking.domain.ReservationStatus
 import roombooking.domain.ResourceId
@@ -157,6 +158,36 @@ class ContractTest {
         }
 
     @Test
+    fun `create normalizes timestamps to microseconds`() =
+        testApplication {
+            var captured: ReservationDraft? = null
+            val microClock = Clock.fixed(Instant.parse("2026-12-03T08:00:00.111222333Z"), ZoneOffset.UTC)
+            val repository =
+                FakeReservationRepository(
+                    createHandler = { draft, createdAt ->
+                        captured = draft
+                        reservationFor(draft, createdAt)
+                    },
+                )
+            configureTestApp(repository, microClock)
+            val response =
+                client.authorizedPost(
+                    createBody(
+                        startsAt = "2026-12-03T09:00:00.123456789Z",
+                        endsAt = "2026-12-03T10:00:00.987654321Z",
+                    ),
+                )
+
+            assertEquals(HttpStatusCode.Created, response.status)
+            val body = json.decodeFromString<ReservationResponse>(response.bodyAsText())
+            assertEquals("2026-12-03T09:00:00.123456Z", body.startsAt)
+            assertEquals("2026-12-03T10:00:00.987654Z", body.endsAt)
+            assertEquals("2026-12-03T08:00:00.111222Z", body.createdAt)
+            assertEquals(Instant.parse("2026-12-03T09:00:00.123456Z"), captured?.startsAt)
+            assertEquals(Instant.parse("2026-12-03T10:00:00.987654Z"), captured?.endsAt)
+        }
+
+    @Test
     fun `overlapping reservation returns 409 without leaking sql details`() =
         testApplication {
             val repository =
@@ -269,9 +300,12 @@ class ContractTest {
             assertError(response, HttpStatusCode.NotImplemented, "not_implemented")
         }
 
-    private fun ApplicationTestBuilder.configureTestApp(repository: ReservationRepository = FakeReservationRepository()) {
+    private fun ApplicationTestBuilder.configureTestApp(
+        repository: ReservationRepository = FakeReservationRepository(),
+        appClock: Clock = clock,
+    ) {
         application {
-            module(repository, token, clock)
+            module(repository, token, appClock)
         }
     }
 
@@ -310,7 +344,7 @@ class ContractTest {
         """.trimIndent()
 
     private fun reservationFor(
-        draft: roombooking.domain.ReservationDraft,
+        draft: ReservationDraft,
         createdAt: Instant,
     ): Reservation =
         Reservation(

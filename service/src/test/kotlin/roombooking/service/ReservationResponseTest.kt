@@ -6,6 +6,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 import roombooking.domain.Reservation
 import roombooking.domain.ReservationId
@@ -46,6 +47,32 @@ class ReservationResponseTest {
         assertEquals("2026-12-03T10:00:00.456Z", element["endsAt"]!!.jsonPrimitive.content)
         assertEquals("ACTIVE", element["status"]!!.jsonPrimitive.content)
         assertEquals("2026-12-01T12:00:00.789Z", element["createdAt"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `truncates nanosecond timestamps to microseconds`() {
+        val precise =
+            reservation.copy(
+                period =
+                    TimeRange(
+                        Instant.parse("2026-12-03T09:00:00.123456789Z"),
+                        Instant.parse("2026-12-03T10:00:00.987654321Z"),
+                    ),
+                createdAt = Instant.parse("2026-12-01T12:00:00.111222333Z"),
+            )
+        val element = Json.parseToJsonElement(Json.encodeToString(precise.toResponse())).jsonObject
+
+        assertEquals("2026-12-03T09:00:00.123456Z", element["startsAt"]!!.jsonPrimitive.content)
+        assertEquals("2026-12-03T10:00:00.987654Z", element["endsAt"]!!.jsonPrimitive.content)
+        assertEquals("2026-12-01T12:00:00.111222Z", element["createdAt"]!!.jsonPrimitive.content)
+        val fraction = Regex("""\.(\d+)Z$""")
+        val digits =
+            fraction
+                .find(element["startsAt"]!!.jsonPrimitive.content)
+                ?.groupValues
+                ?.get(1)
+                .orEmpty()
+        assertFalse(digits.length > 6)
     }
 
     @Test

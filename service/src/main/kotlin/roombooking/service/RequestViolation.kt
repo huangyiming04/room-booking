@@ -3,6 +3,7 @@ package roombooking.service
 import roombooking.domain.ReservationDraft
 import roombooking.domain.ReservationRules
 import roombooking.domain.Violation
+import roombooking.domain.toMicrosecondPrecision
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
@@ -90,7 +91,7 @@ private fun timestamp(
         return null
     }
     return try {
-        OffsetDateTime.parse(value).toInstant()
+        OffsetDateTime.parse(value).toInstant().toMicrosecondPrecision()
     } catch (_: DateTimeParseException) {
         violations +=
             RequestViolation(
