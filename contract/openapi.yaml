@@ -1,0 +1,288 @@
+openapi: 3.1.0
+info:
+  title: Room Booking API
+  version: 1.0.0
+  description: |
+    Reservation API for shared resources. Timestamps are ISO 8601 UTC in responses
+    and half-open intervals are used: [startsAt, endsAt).
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Public liveness check
+      security: []
+      responses:
+        "200":
+          description: Service is running
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /reservations:
+    post:
+      operationId: createReservation
+      summary: Create a reservation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateReservationRequest"
+      responses:
+        "201":
+          description: Reservation created
+          headers:
+            Location:
+              description: Relative URL of the new reservation
+              schema:
+                type: string
+                example: /reservations/6f0f0f0f-1111-2222-3333-444455556666
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    get:
+      operationId: listReservations
+      summary: List active reservations for a resource on a UTC day
+      parameters:
+        - name: resourceId
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: date
+          in: query
+          required: true
+          description: UTC day in yyyy-mm-dd format
+          schema:
+            type: string
+            format: date
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: A page of reservations ordered by startsAt, then id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservationPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /reservations/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getReservation
+      summary: Get one reservation, including cancelled ones
+      responses:
+        "200":
+          description: The reservation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      operationId: cancelReservation
+      summary: Cancel a reservation
+      description: Idempotent; cancelling an already cancelled reservation returns 204.
+      responses:
+        "204":
+          description: Reservation cancelled
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  responses:
+    BadRequest:
+      description: Malformed request or failed field validation
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Missing or invalid bearer token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Reservation or route not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: The period overlaps an active reservation
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unprocessable:
+      description: The request is valid but cannot be accepted
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    InternalError:
+      description: Unexpected server failure
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+    CreateReservationRequest:
+      type: object
+      additionalProperties: false
+      required: [resourceId, owner, purpose, startsAt, endsAt]
+      properties:
+        resourceId:
+          type: string
+          minLength: 1
+          example: room-a
+        owner:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: alice
+        purpose:
+          type: string
+          minLength: 1
+          maxLength: 500
+          example: Sprint planning
+        startsAt:
+          type: string
+          format: date-time
+          example: "2026-12-03T09:00:00Z"
+        endsAt:
+          type: string
+          format: date-time
+          example: "2026-12-03T10:00:00Z"
+    Reservation:
+      type: object
+      required: [id, resourceId, owner, purpose, startsAt, endsAt, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        resourceId:
+          type: string
+        owner:
+          type: string
+        purpose:
+          type: string
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [ACTIVE, CANCELLED]
+        createdAt:
+          type: string
+          format: date-time
+    ReservationPage:
+      type: object
+      required: [items, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Reservation"
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+        offset:
+          type: integer
+          minimum: 0
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code:
+              type: string
+              enum:
+                - validation_failed
+                - invalid_request
+                - unauthorized
+                - not_found
+                - time_conflict
+                - unprocessable
+                - internal_error
+            message:
+              type: string
+            details:
+              type: array
+              items:
+                $ref: "#/components/schemas/ErrorDetail"
+    ErrorDetail:
+      type: object
+      properties:
+        field:
+          type: string
+        issue:
+          type: string
+        message:
+          type: string
