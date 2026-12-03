@@ -76,3 +76,75 @@ without Docker and runs when Docker is present.
 - Raise the JaCoCo minimum after the service tests exist.
 - Decide whether resources need their own table and endpoints.
 - Add structured request logging and request ids.
+
+## 2026-12-03 - Collaboration baseline before feature work
+
+The first skeleton proved that the build and the contract exist. This entry adds
+what three people need before they split: a one-command database, a migration that
+enforces the conflict rule, contract tests, review templates and a release path.
+
+### Decisions
+
+**Land the migration and the exclusion constraint now.**
+Overlap prevention is the core invariant of the product. If the three feature
+streams started before the schema and the constraint existed, each one could
+invent its own conflict check and the repository would end up with different
+behaviour. The constraint is also the only part of the system that cannot be
+added later without touching production data, so it belongs in the first
+migration.
+
+**Store `starts_at` and `ends_at` instead of a stored range column.**
+The contract talks about start and end timestamps, and JDBC mapping is simpler
+with two columns. The range exists only inside the exclusion constraint, where
+`tstzrange(starts_at, ends_at, '[)')` expresses the half-open interval without
+duplicating data. The domain `TimeRange` stays the single representation in
+Kotlin.
+
+**Implement `create` and `findById` in JDBC, leave `cancel` and
+`findByResourceAndDay` as declared TODOs.**
+The first two prove that the schema and the mapping agree. The other two are
+small queries but belong to the feature work that will also decide their
+behaviour, so they stay explicit TODOs instead of guessed implementations or
+in-memory fakes.
+
+**Write the contract tests before the handlers.**
+The tests for 400, 401, 404 and 501 turn `docs/api.md` into executable checks.
+When the handlers arrive, a passing test suite shows that the error envelope and
+the status codes did not drift. They also let the three streams work against a
+stable interface instead of negotiating response shapes in review.
+
+**Run the database with Compose and a committed `.env.example`.**
+A single `./gradlew :service:flywayMigrate` starts PostgreSQL, waits for its
+health check and applies the migrations. Nobody needs to install PostgreSQL or
+remember psql commands. The volume keeps data between runs, and the `.env` file
+stays out of Git.
+
+**Set coverage floors from the measured values.**
+The floors are domain 0.56, service 0.47 and cli 0.44, each rounded down from the
+local measurement. They are ratchets: feature branches may raise them, never
+lower them. The service measurement excludes the Docker-only integration tests,
+so CI coverage is higher and the floor remains safe.
+
+**Add the release workflow now.**
+Tagging is cheap to automate and expensive to improvise later. The workflow
+builds the executable jar with the Ktor Gradle plugin and creates a GitHub
+Release with generated notes.
+
+### Verification
+
+`./gradlew clean build` passes on JDK 25. The current test split is 27 unit
+tests, 10 contract tests and 5 integration tests. Local Docker was not running,
+so the integration tests printed a skip message and were reported as skipped;
+CI runs them on a Docker-capable runner. The executable jar was started locally
+and answered `GET /health` and a validation error with the expected bodies.
+
+### Open items
+
+- Implement `cancel` and `findByResourceAndDay` in the JDBC repository.
+- Wire the repository into the service and implement the four reservation
+  handlers.
+- Map SQLSTATE `23P01` to `409 time_conflict` in the service layer.
+- Apply the semantic domain rules (start in the past, maximum duration) in the
+  create handler and return `422`.
+- Raise the coverage floors as the service tests grow.
+- Add CODEOWNERS when the repository owner handles are decided.

@@ -1,17 +1,51 @@
 # Room Booking
 
-A multi-module Kotlin service for booking shared resources by time slot. The
-repository currently contains the build skeleton, the frozen HTTP contract, the
-database migration and CI. Business logic for creating and listing reservations is
-not implemented yet.
+A multi-module Kotlin service for booking shared resources by time slot, with an
+HTTP API, a PostgreSQL schema and a command-line client.
 
 ## Status
 
-- `GET /health` works.
-- `POST /reservations`, `GET /reservations`, `GET /reservations/{id}` and
-  `DELETE /reservations/{id}` are registered and respond `501 not_implemented`.
-- The domain model and validation rules exist and are covered by unit tests.
-- The PostgreSQL schema is ready; the repository implementation is still a TODO.
+The repository is prepared for parallel business implementation:
+
+- `GET /health` is implemented.
+- Reservation requests are parsed and validated. Valid requests still return
+  `501 not_implemented` until the service handlers are written.
+- The PostgreSQL schema, Flyway migration and a JDBC repository for `create` and
+  `findById` exist. `cancel` and `findByResourceAndDay` are declared and still need
+  implementations.
+- The API contract, error envelope, contract tests and CI are in place.
+
+## Quick start
+
+Requirements:
+
+- JDK 25.
+- Docker with Compose for the local database and the integration tests. The build
+  itself does not need Docker.
+
+```bash
+cp .env.example .env
+./gradlew :service:flywayMigrate
+API_TOKEN=dev-token ./gradlew :service:run
+```
+
+On PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+.\gradlew.bat :service:flywayMigrate
+$env:API_TOKEN = "dev-token"
+.\gradlew.bat :service:run
+```
+
+In another terminal:
+
+```bash
+curl http://localhost:8080/health
+```
+
+The reservation endpoints require `Authorization: Bearer dev-token` and currently
+return `501` after validation.
 
 ## Technology
 
@@ -19,64 +53,107 @@ not implemented yet.
 | ---- | ------ |
 | Language | Kotlin 2.4.21 on JDK 25 |
 | Build | Gradle 9.7.1, Kotlin DSL, version catalog, dependency locking |
-| HTTP server | Ktor 3.6.2 with Netty |
+| HTTP server | Ktor 3.6.2 with Netty, Ktor Gradle plugin for the executable jar |
 | Serialization | kotlinx.serialization 1.13.0 |
-| Storage | PostgreSQL, Flyway 13.13.0, HikariCP 7.1.0 |
+| Storage | PostgreSQL 17, Flyway 13.13.0, HikariCP 7.1.0, JDBC |
 | Tests | JUnit 5.14.5, Ktor test host, Testcontainers 1.21.4 |
 | Static analysis | ktlint 1.8.0 |
-| Coverage | JaCoCo 0.8.16, minimum ratio 0.0 as a placeholder |
+| Coverage | JaCoCo 0.8.16 with per-module floors |
 
 ## Modules
 
 | Module | Purpose |
 | ------ | ------- |
 | `:domain` | Framework-free model: `Resource`, `Reservation`, `TimeRange`, validation rules and error types. |
-| `:service` | Ktor application, routing, authentication, error mapping, persistence interfaces and Flyway migrations. |
+| `:service` | Ktor application, routing, authentication, error mapping, persistence and Flyway migrations. |
 | `:cli` | HTTP client that talks to the service and reuses the domain model for output. |
 
-## Requirements
+## Local database
 
-- JDK 25. The build uses a Java toolchain, so a matching JDK must be available.
-- Docker is optional. Only the PostgreSQL migration test needs it.
+`docker-compose.yml` starts PostgreSQL 17 on the fixed port `5432` with a named
+volume, so data survives a container restart. Credentials are read from `.env`;
+`.env.example` is the committed template and `.env` is ignored by Git.
 
-The build never connects to a database or another external service.
+```bash
+cp .env.example .env
+./gradlew :service:flywayMigrate
+```
+
+`flywayMigrate` starts the container, waits for its health check, and applies the
+migrations with Flyway. The task reads the same `.env` file and passes the
+credentials to the migration process.
+
+Other database commands:
+
+```bash
+./gradlew :service:dbUp          # start PostgreSQL and wait until healthy
+./gradlew :service:dbDown        # stop the container, keep the volume
+docker compose down -v           # stop and delete the data volume
+```
+
+The service itself reads `DATABASE_URL`, `DATABASE_USER` and `DATABASE_PASSWORD`
+from the process environment, not from `.env`. The defaults match `.env.example`.
+If you change the credentials in `.env`, export the matching `DATABASE_*` variables
+before running the service.
+
+The migration creates the `reservations` table with `starts_at` and `ends_at`
+columns, a check that the end is after the start, and a GiST exclusion constraint
+that rejects overlapping active reservations for the same resource. The constraint
+needs the `btree_gist` extension, which the migration creates.
 
 ## Build and test
 
 ```bash
-./gradlew build
+./gradlew clean build
 ```
 
-On Windows, use `.\gradlew.bat build`. The `build` task compiles every module, runs
-unit tests, runs ktlint and executes the JaCoCo verification task.
+On Windows, use `.\gradlew.bat clean build`. The `build` task compiles every
+module, runs the tests, runs ktlint, generates JaCoCo reports and checks the
+coverage floors.
 
-Useful reports:
+### Test layers
+
+| Layer | What it covers | Needs Docker | Where |
+| ----- | -------------- | ------------ | ----- |
+| Unit | Domain rules, time ranges, CLI parsing and DTO mapping | No | `domain/src/test`, `cli/src/test` |
+| Contract | Health, authentication, 400/401/404/501 bodies and validation details through `testApplication` | No | `service/src/test/.../ContractTest.kt` |
+| Integration | Flyway migration, exclusion constraint and the JDBC repository against real PostgreSQL | Yes | `service/src/test/.../persistence` |
+
+Useful commands:
+
+```bash
+./gradlew test
+./gradlew :domain:test :cli:test
+./gradlew :service:test --tests "roombooking.service.ContractTest"
+./gradlew :service:test --tests "roombooking.service.persistence.*"
+```
+
+Without Docker, the integration tests print a skip message and the rest of the
+build passes. CI runs on `ubuntu-latest`, which provides Docker, so the integration
+tests are not skipped there.
+
+### Coverage
+
+The coverage floors are line-coverage ratchets. They were measured on 2026-12-03
+and rounded down; raise them when coverage improves, never lower them.
+
+| Module | Measured line coverage | Floor |
+| ------ | ---------------------- | ----- |
+| `:domain` | 56.82% | 0.56 |
+| `:service` | 47.01% | 0.47 |
+| `:cli` | 44.69% | 0.44 |
+
+The service measurement was taken without the integration tests, because Docker
+was not running locally. CI executes those tests and produces higher coverage, so
+the floor is safe on both machines.
+
+Reports:
 
 - Tests: `build/reports/tests/test/index.html` in each module.
 - ktlint: `build/reports/ktlint/` in each module.
 - Coverage: `build/reports/jacoco/test/html/index.html` in each module.
 
-To run only the checks:
-
-```bash
-./gradlew check
-```
-
-The PostgreSQL migration test starts a `postgres:17-alpine` container through
-Testcontainers. When Docker is unavailable the test is skipped with an explicit
-message in the test output; the rest of the build still passes.
-
-Dependency versions live in `gradle/libs.versions.toml`. Lock files are committed.
-After changing a dependency, regenerate the locks and commit them:
-
-```bash
-./gradlew build --write-locks
-```
-
 ## Run the service
-
-The server reads its configuration from `service/src/main/resources/application.conf`
-and the environment.
 
 ```bash
 API_TOKEN=dev-token ./gradlew :service:run
@@ -89,15 +166,17 @@ $env:API_TOKEN = "dev-token"
 .\gradlew.bat :service:run
 ```
 
-Health check:
+| Variable | Meaning |
+| -------- | ------- |
+| `API_TOKEN` | Static bearer token accepted by the reservation endpoints |
+| `PORT` | HTTP port, default 8080 |
+| `DATABASE_URL` | JDBC URL, default `jdbc:postgresql://localhost:5432/roombooking` |
+| `DATABASE_USER` | Database user, default `roombooking` |
+| `DATABASE_PASSWORD` | Database password, default `roombooking` |
+| `DATABASE_POOL_SIZE` | Connection pool size, default 10 |
 
-```bash
-curl http://localhost:8080/health
-```
-
-The service listens on port 8080 by default. Set `PORT` to change it. The
-`API_TOKEN` value is the static bearer token required by every reservation
-endpoint.
+The service does not connect to the database while starting in the current
+skeleton; the repository and handlers will use it once they are wired.
 
 ## CLI
 
@@ -108,42 +187,12 @@ The CLI reads the base URL and token from options or environment variables.
 ./gradlew :cli:run --args="list --resource-id room-a --date 2026-12-03 --token dev-token"
 ```
 
-Environment variables:
-
-| Variable | Used by | Meaning |
-| -------- | ------- | ------- |
-| `ROOM_BOOKING_BASE_URL` | CLI | Service base URL, default `http://localhost:8080` |
-| `ROOM_BOOKING_TOKEN` | CLI | Bearer token |
-| `API_TOKEN` | Service | Accepted bearer token |
-| `PORT` | Service | HTTP port, default 8080 |
-| `DATABASE_URL` | Service, migrate task | JDBC URL, default `jdbc:postgresql://localhost:5432/roombooking` |
-| `DATABASE_USER` | Service, migrate task | Database user, default `roombooking` |
-| `DATABASE_PASSWORD` | Service, migrate task | Database password, default `roombooking` |
-| `DATABASE_POOL_SIZE` | Service | Connection pool size, default 10 |
+| Variable | Meaning |
+| -------- | ------- |
+| `ROOM_BOOKING_BASE_URL` | Service base URL, default `http://localhost:8080` |
+| `ROOM_BOOKING_TOKEN` | Bearer token |
 
 Run `./gradlew :cli:run` without arguments to print the usage text.
-
-## Database
-
-Create a role and database once:
-
-```sql
-CREATE ROLE roombooking LOGIN PASSWORD 'roombooking';
-CREATE DATABASE roombooking OWNER roombooking;
-```
-
-Apply the migrations:
-
-```bash
-DATABASE_URL=jdbc:postgresql://localhost:5432/roombooking \
-DATABASE_USER=roombooking \
-DATABASE_PASSWORD=roombooking \
-./gradlew :service:migrate
-```
-
-The migration creates the `reservations` table with a `tstzrange` period column and
-a GiST exclusion constraint that rejects overlapping active reservations for the
-same resource. Cancelled reservations do not participate in the constraint.
 
 ## API contract
 
@@ -155,15 +204,52 @@ semantics. Update them together.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs `./gradlew build` on JDK 25 for every pull request
-and every push to `main`. Test, ktlint and coverage reports are uploaded as build
-artifacts, also when the build fails. A failing test, lint violation or coverage
-rule turns the check red.
+`.github/workflows/ci.yml` runs for every pull request and every push to `main`:
+
+- installs JDK 25 and Gradle,
+- runs `./gradlew build`, which includes unit, contract and integration tests,
+  ktlint and JaCoCo report generation,
+- runs `./gradlew jacocoTestCoverageVerification` explicitly,
+- uploads test, ktlint, coverage and test-result reports even when the build fails.
+
+A failing test, lint violation or coverage floor turns the check red. The
+integration tests run because `ubuntu-latest` includes Docker.
+
+## Release
+
+Pushing a tag that starts with `v` triggers `.github/workflows/release.yml`:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The workflow builds the executable jar with `:service:buildFatJar`, verifies that
+`service/build/libs/service-all.jar` exists, and creates a GitHub Release with
+generated release notes and the jar attached.
+
+## Collaboration
+
+- Branch names use `feat/`, `fix/`, `test/`, `docs/`, `refactor/`, `chore/` or
+  `ci/` prefixes and short hyphenated descriptions.
+- Commits follow Conventional Commits and contain one logical change.
+- Every pull request needs at least one approval from another team member. The
+  author never merges their own pull request.
+- CI must be green before merging. Squash merge into `main`.
+- Use the pull request template and the task issue template.
+- Architectural decisions live in [`docs/decisions`](docs/decisions). Add a new ADR
+  instead of rewriting an accepted one.
+- CODEOWNERS is intentionally not added yet because the owner handles are still
+  being decided; add it once they are.
+
+See [`BRANCHING.md`](BRANCHING.md) for the full rules.
 
 ## Layout
 
 ```
 .
+|-- docker-compose.yml
+|-- .env.example
 |-- build.gradle.kts
 |-- settings.gradle.kts
 |-- gradle/
@@ -175,12 +261,13 @@ rule turns the check red.
 |   `-- src/test/
 |-- cli/
 |-- contract/openapi.yaml
-|-- docs/api.md
-|-- .github/workflows/ci.yml
+|-- docs/
+|   |-- api.md
+|   `-- decisions/
+|-- .github/
+|   |-- workflows/
+|   |-- pull_request_template.md
+|   `-- ISSUE_TEMPLATE/
 |-- BRANCHING.md
 `-- PROJECT_LOG.md
 ```
-
-## Contributing
-
-Read [`BRANCHING.md`](BRANCHING.md) before opening a pull request.
