@@ -198,3 +198,57 @@ runs them on a Docker-capable runner. Measured line coverage is 56.82% for domai
 - Task B: day listing route and JDBC query.
 - Raise the coverage floors when the remaining tests land.
 - Add CODEOWNERS when the owner handles are decided.
+
+## 2026-12-03 - Member A: CLI commands, exit codes and unavailable service
+
+Author: Kai Junhan (开俊涵), student 202583930010, Software Engineering 01.
+Branch: `feat/cli-commands-and-exit-codes`, based on `d314ff1`.
+
+### Scope and decisions
+
+The current member allocation assigns CLI work to A, day querying and performance
+evidence to B, and cancellation plus release verification to C. This supersedes
+the earlier cancellation task label in this log. Member A's change touches the CLI
+and its documentation; the service implementation and frozen API are unchanged.
+
+The existing four reservation commands now use stable exit codes: success 0,
+unexpected/protocol failure 1, usage/validation 2, authentication 3, missing record
+4, conflict 5, server failure 6, unavailable service 7. Public health no longer
+requires a token, and help runs offline. Request/socket timeouts are 5 seconds;
+connection timeout is 2 seconds. No mutation is automatically retried. A timeout
+reports an unconfirmed outcome and asks the caller to query before retrying.
+
+Input validation runs before HTTP. Expected response statuses and complete list
+pages are checked before success output. HTTP status controls error classification
+even for non-JSON gateway errors. Error details go to stderr with token redaction
+and control-character removal. No dependency or shared build changes were needed.
+
+### Verification
+
+- Baseline: 14 CLI tests passed; fresh processes confirmed health without a token
+  exited 2 and HTTP 409 exited 1.
+- `gradlew.bat :cli:build :cli:installDist`: passed with 47 CLI tests, no failures,
+  errors or skips; ktlint and the existing coverage floor passed.
+- CLI coverage: 330/349 lines (94.56%) and 150/169 branches (88.76%).
+- `python cli/verify_cli.py`: 21 fresh-JVM scenarios passed against a loopback HTTP
+  fixture, including all four commands, status mapping, connection refusal and the
+  default timeout with exactly one POST request.
+- `gradlew.bat build`: passed across all modules; 91 tests discovered, 84 passed,
+  7 PostgreSQL integration tests skipped because Docker was unavailable.
+
+Verification used JDK 25.0.2 stored under ignored `out/tools`, without changing the
+machine's Java settings. Local Gradle invocations used a temporary Gradle home and
+`-Dorg.gradle.jvmargs=-Xmx2g -Dfile.encoding=COMPAT` for the Windows workspace path.
+Evidence is in ignored `out/verification/`: `baseline-build.log`,
+`baseline-process.json`, `cli-build.log`, `cli-process-results.json`,
+`cli-metrics.json` and `full-build.log`. The process evidence includes the tested
+distribution JAR SHA256 values.
+
+### Handoff
+
+The English command reference is `docs/cli.md`; the report chapter and demo
+sequence are `docs/contributions/member-a-cli.md`. List and cancellation success
+paths currently use client fixtures because the corresponding baseline server
+routes still return 501. Run integrated persistence and command checks after B/C
+land their changes. Another member must review and merge under `BRANCHING.md`;
+release tags remain in C's scope.
