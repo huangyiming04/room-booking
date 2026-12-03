@@ -16,6 +16,8 @@ class Database private constructor(
             .migrate()
             .migrationsExecuted
 
+    fun reservations(): ReservationRepository = JdbcReservationRepository(dataSource)
+
     override fun close() {
         dataSource.close()
     }
