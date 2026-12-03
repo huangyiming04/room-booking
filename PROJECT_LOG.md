@@ -443,3 +443,69 @@ passed.
 - CI runs the same integration suite on `ubuntu-latest`; confirm the pull request check
   is green before merge.
 - Release tagging remains outside this task, as Issue #3 defines it.
+
+## 2026-12-03 - Service startup: one Ktor module entry point, smoke-tested in CI
+
+### Symptom
+
+`java -jar service/build/libs/service-all.jar` and `./gradlew :service:run` both failed
+before serving any request:
+
+```
+Exception in thread "main" java.lang.IllegalArgumentException: Failed to inject parameter
+`repository: roombooking.service.persistence.ReservationRepository` in module function
+`fun io.ktor.server.application.Application.module(ReservationRepository, kotlin.String, java.time.Clock): kotlin.Unit`
+Caused by: java.lang.IllegalArgumentException: No module injector configured
+```
+
+### Root cause
+
+`Application.kt` declared two functions named `module`: the no-argument composition root
+and a test-facing overload taking a repository, a token and a clock. `application.conf`
+names `roombooking.service.ApplicationKt.module`, and Ktor resolves a module by name and
+reflection. With two overloads it selected the parameterized one, then had no injector
+for `ReservationRepository`, so startup aborted.
+
+### Why the tests missed it
+
+Every Ktor test calls the function directly through
+`testApplication { application { module(...) } }`. Kotlin's compile-time overload
+resolution picks the intended function, so the contract and integration suites never
+exercised the reflective path Ktor uses when it loads `application.conf`. The packaged
+jar and `:service:run` were the only places that path ran, and CI built the jar but
+never started it.
+
+### Fix
+
+The test-facing overload is now `moduleWithDependencies`, and `ContractTest` calls it.
+The no-argument `module()` is the only function named `module`, so `application.conf`
+needs no change and Ktor has nothing to disambiguate. The dependency-injection seam for
+tests is preserved and the routing behavior is unchanged.
+
+### New CI gate
+
+`.github/workflows/ci.yml` now starts a `postgres:17-alpine` service container (database,
+user and password `roombooking`, health-checked with `pg_isready`) and, after the build,
+coverage and CLI verification steps, runs `Smoke test the packaged server`. The step
+builds the fat jar, starts it with `API_TOKEN`, `DATABASE_URL`, `DATABASE_USER` and
+`DATABASE_PASSWORD`, polls `GET /health` once a second for up to 60 seconds, requires
+status 200, and always stops the process through an EXIT trap. On timeout it prints the
+server log and fails the job.
+
+### Verification
+
+Against the Compose PostgreSQL 17 container on `localhost:5432`:
+
+```
+$ java -jar service/build/libs/service-all.jar
+... Successfully applied 1 migration to schema "public", now at version v1
+... Application started in 1.107 seconds.
+... Responding at http://127.0.0.1:8080
+$ curl http://localhost:8080/health
+HTTP 200
+{"status":"ok"}
+```
+
+`./gradlew :service:run` also answered `GET /health` with `200` and
+`{"status":"ok"}`. The full `./gradlew build` stays green, including the contract tests
+and the PostgreSQL integration tests.

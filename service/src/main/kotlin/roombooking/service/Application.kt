@@ -38,10 +38,18 @@ fun Application.module() {
         database.close()
     }
 
-    module(database.reservations(), apiToken, Clock.systemUTC())
+    moduleWithDependencies(database.reservations(), apiToken, Clock.systemUTC())
 }
 
-fun Application.module(
+/**
+ * Installs the application with explicit dependencies.
+ *
+ * This is the test-facing composition entry point. It must not be called `module`,
+ * because `application.conf` names `ApplicationKt.module` and Ktor resolves it by
+ * name alone; a second `module` overload with parameters makes Ktor pick that one
+ * and fail to inject the repository at startup.
+ */
+fun Application.moduleWithDependencies(
     repository: ReservationRepository,
     apiToken: String,
     clock: Clock = Clock.systemUTC(),
