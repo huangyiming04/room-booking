@@ -1,0 +1,31 @@
+# Review ownership for the repository.
+#
+# Every path lists at least two owners, so the author of a pull request is
+# never the only person who can approve it.
+#
+# With "Require review from Code Owners" enabled on main, a pull request that
+# touches several areas needs an approval from an owner of each area.
+
+# Fallback: any change not covered below.
+*                   @huangyiming04 @Kai-Junhan @hutingyu-nuist
+
+# HTTP API, persistence and database migrations.
+/service/           @hutingyu-nuist @huangyiming04
+
+# The frozen contract. Changes here affect the CLI as well.
+/contract/          @huangyiming04 @Kai-Junhan
+/docs/api.md        @huangyiming04 @Kai-Junhan
+
+# Shared domain model used by both the service and the CLI.
+/domain/            @huangyiming04 @hutingyu-nuist @Kai-Junhan
+
+# Command-line client.
+/cli/               @Kai-Junhan @huangyiming04
+
+# Build, CI and release configuration.
+/.github/           @huangyiming04 @hutingyu-nuist
+/build.gradle.kts   @huangyiming04 @hutingyu-nuist
+/gradle/            @huangyiming04 @hutingyu-nuist
+
+# Architecture decision records.
+/docs/decisions/    @huangyiming04 @hutingyu-nuist @Kai-Junhan
