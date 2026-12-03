@@ -17,6 +17,20 @@ jobs:
     name: Build and verify
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        ports:
+          - 5432:5432
+        env:
+          POSTGRES_DB: roombooking
+          POSTGRES_USER: roombooking
+          POSTGRES_PASSWORD: roombooking
+        options: >-
+          --health-cmd "pg_isready -U roombooking -d roombooking"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -42,6 +56,37 @@ jobs:
         run: |
           ./gradlew :cli:installDist
           python3 cli/verify_cli.py
+
+      # The unit and contract tests call the module function directly, so they
+      # cannot catch a module entry point that Ktor refuses to load. This boots
+      # the packaged jar exactly as a user would and polls the public health route.
+      - name: Smoke test the packaged server
+        env:
+          API_TOKEN: dev-token
+          DATABASE_URL: jdbc:postgresql://localhost:5432/roombooking
+          DATABASE_USER: roombooking
+          DATABASE_PASSWORD: roombooking
+        run: |
+          set -euo pipefail
+          ./gradlew :service:buildFatJar
+          java -jar service/build/libs/service-all.jar > service-smoke.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
+
+          for attempt in $(seq 1 60); do
+            status=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/health || true)
+            if [ "$status" = "200" ]; then
+              body=$(curl -fsS http://localhost:8080/health)
+              echo "Packaged server returned 200 from GET /health: $body"
+              exit 0
+            fi
+            sleep 1
+          done
+
+          echo "::error::The packaged server did not return 200 from GET /health within 60 seconds."
+          echo "Last server output:"
+          cat service-smoke.log
+          exit 1
 
       - name: Upload verification reports
         if: always()
