@@ -419,7 +419,7 @@ class ContractTest {
         appClock: Clock = clock,
     ) {
         application {
-            module(repository, token, appClock)
+            moduleWithDependencies(repository, token, appClock)
         }
     }
 
