@@ -55,6 +55,8 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "500":
           $ref: "#/components/responses/InternalError"
+        "501":
+          $ref: "#/components/responses/NotImplemented"
     get:
       operationId: listReservations
       summary: List active reservations for a resource on a UTC day
@@ -99,6 +101,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalError"
+        "501":
+          $ref: "#/components/responses/NotImplemented"
   /reservations/{id}:
     parameters:
       - name: id
@@ -123,6 +127,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
+        "501":
+          $ref: "#/components/responses/NotImplemented"
     delete:
       operationId: cancelReservation
       summary: Cancel a reservation
@@ -136,6 +142,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
+        "501":
+          $ref: "#/components/responses/NotImplemented"
 components:
   securitySchemes:
     bearerAuth:
@@ -174,6 +182,12 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
     InternalError:
       description: Unexpected server failure
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotImplemented:
+      description: The reservation handler is not implemented yet
       content:
         application/json:
           schema:

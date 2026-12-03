@@ -7,9 +7,10 @@ description in [`contract/openapi.yaml`](../contract/openapi.yaml) mirrors it. C
 the contract only through a pull request that updates both files and every affected
 client.
 
-Implementation status: `GET /health` is implemented. The reservation endpoints are
-registered but still respond with `501 not_implemented` until the persistence and
-service layers are built. The contract below defines the target behaviour.
+Implementation status: `GET /health` is implemented. Reservation endpoints validate
+their parameters and return `400` for malformed or invalid input, but valid requests
+still respond with `501 not_implemented` until the persistence and service layers are
+built. The contract below defines the target behaviour.
 
 ## Base URL
 
@@ -88,6 +89,7 @@ shape:
 | 409 | The requested period overlaps an active reservation for the same resource |
 | 422 | The request is well-formed but cannot be accepted: start in the past, duration above the limit |
 | 500 | Unexpected server failure |
+| 501 | Reservation handling is not implemented yet in the current skeleton |
 
 ### Error codes
 
@@ -100,6 +102,7 @@ shape:
 | `time_conflict` | 409 | Active reservation overlaps the requested interval |
 | `unprocessable` | 422 | Valid request rejected by a business rule |
 | `internal_error` | 500 | Unexpected server failure |
+| `not_implemented` | 501 | The handler is not implemented yet in the skeleton |
 
 ## Reservation object
 
