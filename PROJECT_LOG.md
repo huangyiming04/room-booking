@@ -199,6 +199,127 @@ runs them on a Docker-capable runner. Measured line coverage is 56.82% for domai
 - Raise the coverage floors when the remaining tests land.
 - Add CODEOWNERS when the owner handles are decided.
 
+## 2026-12-03 - Member A: CLI commands, exit codes and unavailable service
+
+Author: `Kai-Junhan`.
+Branch: `feat/cli-commands-and-exit-codes`, based on `d314ff1`.
+
+### Scope and decisions
+
+The current member allocation assigns CLI work to A, day querying and performance
+evidence to B, and cancellation plus release verification to C. This supersedes
+the earlier cancellation task label in this log. Member A's change touches the CLI
+and its documentation; the service implementation and frozen API are unchanged.
+
+The existing four reservation commands now use stable exit codes: success 0,
+unexpected/protocol failure 1, usage/validation 2, authentication 3, missing record
+4, conflict 5, server failure 6, unavailable service 7. Public health no longer
+requires a token, and help runs offline. Request/socket timeouts are 5 seconds;
+connection timeout is 2 seconds. No mutation is automatically retried. A timeout
+reports an unconfirmed outcome and asks the caller to query before retrying.
+
+Input validation runs before HTTP. Expected response statuses and complete list
+pages are checked before success output. HTTP status controls error classification
+even for non-JSON gateway errors. Error details go to stderr with token redaction
+and control-character removal. No dependency or shared build changes were needed.
+
+### Verification
+
+- Baseline: 14 CLI tests passed; fresh processes confirmed health without a token
+  exited 2 and HTTP 409 exited 1.
+- `gradlew.bat :cli:build :cli:installDist`: passed with 47 CLI tests, no failures,
+  errors or skips; ktlint and the existing coverage floor passed.
+- CLI coverage: 330/349 lines (94.56%) and 150/169 branches (88.76%).
+- `python cli/verify_cli.py`: 21 fresh-JVM scenarios passed against a loopback HTTP
+  fixture, including all four commands, status mapping, connection refusal and the
+  default timeout with exactly one POST request.
+- `gradlew.bat build`: passed across all modules; 91 tests discovered, 84 passed,
+  7 PostgreSQL integration tests skipped because Docker was unavailable.
+
+Verification used JDK 25.0.2 stored under ignored `out/tools`, without changing the
+machine's Java settings. Local Gradle invocations used a temporary Gradle home and
+`-Dorg.gradle.jvmargs=-Xmx2g -Dfile.encoding=COMPAT` for the Windows workspace path.
+Evidence is in ignored `out/verification/`: `baseline-build.log`,
+`baseline-process.json`, `cli-build.log`, `cli-process-results.json`,
+`cli-metrics.json` and `full-build.log`. The process evidence includes the tested
+distribution JAR SHA256 values.
+
+### Handoff
+
+The English command reference is `docs/cli.md`; the report chapter and demo
+sequence are `docs/contributions/member-a-cli.md`. List and cancellation success
+paths currently use client fixtures because the corresponding baseline server
+routes still return 501. Run integrated persistence and command checks after B/C
+land their changes. Another member must review and merge under `BRANCHING.md`;
+release tags remain in C's scope.
+
+## 2026-12-03 - Align Member A CLI with Issue #1 and review
+
+The initial client contribution used command names and exit codes inherited from
+the skeleton instead of the task issue. This revision follows Issue #1 and the
+review on PR #5. Latest main `6b12b81` was merged into the existing feature branch
+before editing, preserving the open PR and its review history.
+
+### Changes
+
+- Primary commands are `add`, `list`, `show`, `cancel`, each with offline help.
+  `create` and `get` remain compatibility aliases.
+- Exit codes are exactly 0 success, 1 usage, 2 service rejection, 3 unavailable
+  or timed out, and 4 response contract mismatch. HTTP 4xx/5xx are rejections;
+  unexpected success statuses, redirects, malformed success bodies and invalid
+  page/domain data return 4 without success output.
+- URL precedence is `--base-url`, `ROOM_BOOKING_URL`, legacy
+  `ROOM_BOOKING_BASE_URL`, then `http://localhost:8080`.
+- Unavailable diagnostics include the target URL and cause. Timeouts still leave
+  write outcomes unconfirmed and never automatically retry mutations.
+- Table cells escape backslash, pipe, tab, CR and LF, preserving one output row
+  per reservation even when a purpose contains `a|b` followed by a newline.
+- JVM HTTP tests now use an in-process Ktor TestApplication stub without opening
+  ports. MockEngine deterministically injects refusal, DNS and timeout failures;
+  no sleep is used in those tests. Test-only dependencies use the existing Ktor
+  version and the CLI dependency lock was regenerated.
+- CI now builds the installed CLI, runs `cli/verify_cli.py` and uploads its JSON
+  results. The script clears both primary and legacy URL environment variables.
+- README, command reference and report chapter now describe the task contract.
+
+### Verification
+
+`gradlew.bat clean build :cli:installDist` passed on the project-local JDK 25.0.2.
+All module lint and existing coverage gates passed. CLI: 55 tests, zero failures,
+errors or skips; coverage 347/372 lines (93.28%) and 152/179 branches (84.92%).
+Across modules there are 99 test results: 92 passing and 7 PostgreSQL integration
+skips; unchanged domain/service tasks reused Gradle cache results. PostgreSQL
+behavior is still pending real integration after the other service changes.
+
+`python cli/verify_cli.py` passed 21 fresh-JVM checks using the updated command
+names and 0-4 exit codes, including the default request timeout and one POST.
+Raw revision logs, original source archive/SHA256, metrics and recovery check are
+kept in ignored `out/verification/review-fix/`. The primary process JSON includes
+the installed distribution JAR SHA256 values.
+
+The preceding log entry is historical evidence of the first implementation;
+its 0-7 exit mapping is superseded by this revision. PR #5 requires another
+member's approval and merge; no review approval or integrated B/C success is
+claimed by these local checks.
+
+## 2026-12-03 - Contribution-note publication conventions
+
+Author: `Kai-Junhan`.
+
+The follow-up review of PR #5 confirmed that the CLI behavior matches Issue #1.
+It requested two content changes: contribution records use the GitHub handle
+without personal or course identifiers, and the query-encoding fixture uses
+`room & café` so the sample remains non-ASCII within the English repository.
+Both the input and expected decoded resource id were updated together, preserving
+the URL-encoding assertion. `BRANCHING.md` now explicitly records the contribution
+note convention for the other work streams.
+
+`gradlew.bat :cli:check` passed: 55 tests, no failures or skips, ktlint and the
+existing coverage gate passed. A tracked-file scan found no remaining Chinese
+text or the removed identifiers. Runtime sources and HTTP behavior are unchanged.
+Local backup, hashes, review records and test output are kept under ignored
+`out/verification/content-review-fix/`; restoring the original files into a separate
+copy was verified by SHA256. PR approval and merge remain another member's action.
 ## 2026-12-03 - Member B: day listing and performance evidence
 
 Author: hutingyu-nuist.
@@ -252,7 +373,7 @@ existing definition is the one the planner picks.
 
 ### Verification
 
-`./gradlew build` passes with 42 service tests, all integration tests executing against
+`./gradlew build` passes with 36 service tests, all integration tests executing against
 PostgreSQL through Testcontainers. The contract tests assert the paging passthrough and
 that an offset past the total returns `200` with an empty `items` array. The day-query
 tests cover the next-day boundary, the previous-day overlap, the cancelled exclusion,

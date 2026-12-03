@@ -2,7 +2,9 @@ package roombooking.cli
 
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.delete
@@ -24,15 +26,28 @@ class ApiException(
     val status: Int,
     val code: String,
     override val message: String,
+    val details: List<ErrorDetailDto> = emptyList(),
 ) : RuntimeException(message)
+
+class InvalidResponseException : RuntimeException("The service returned an invalid response")
 
 class ApiClient(
     baseUrl: String,
     token: String,
+    requestTimeoutMillis: Long = 5_000,
+    engine: HttpClientEngine? = null,
 ) : AutoCloseable {
     private val root = baseUrl.trimEnd('/')
+    private val transport = engine ?: CIO.create()
+    private val ownsTransport = engine == null
     private val client =
-        HttpClient(CIO) {
+        HttpClient(transport) {
+            install(HttpTimeout) {
+                this.requestTimeoutMillis = requestTimeoutMillis
+                connectTimeoutMillis = minOf(2_000, requestTimeoutMillis)
+                socketTimeoutMillis = requestTimeoutMillis
+            }
+            followRedirects = false
             install(ContentNegotiation) {
                 json(
                     Json {
@@ -41,7 +56,9 @@ class ApiClient(
                 )
             }
             defaultRequest {
-                header(HttpHeaders.Authorization, "Bearer $token")
+                if (token.isNotBlank()) {
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                }
             }
             expectSuccess = false
         }
@@ -53,7 +70,7 @@ class ApiClient(
             .post("$root/reservations") {
                 contentType(ContentType.Application.Json)
                 setBody(request)
-            }.requireSuccess()
+            }.requireStatus(201)
             .body()
 
     suspend fun get(id: String): ReservationDto = getBody("$root/reservations/$id")
@@ -70,32 +87,37 @@ class ApiClient(
                 parameter("date", date.toString())
                 parameter("limit", limit)
                 parameter("offset", offset)
-            }.requireSuccess()
+            }.requireStatus(200)
             .body()
 
     suspend fun cancel(id: String) {
-        client.delete("$root/reservations/$id").requireSuccess()
+        client.delete("$root/reservations/$id").requireStatus(204)
     }
 
     override fun close() {
         client.close()
+        if (ownsTransport) transport.close()
     }
 
     private suspend inline fun <reified T> getBody(url: String): T =
         client
             .get(url)
-            .requireSuccess()
+            .requireStatus(200)
             .body()
 
-    private suspend fun HttpResponse.requireSuccess(): HttpResponse {
-        if (status.isSuccess()) {
+    private suspend fun HttpResponse.requireStatus(expected: Int): HttpResponse {
+        if (status.value == expected) {
             return this
+        }
+        if (status.isSuccess() || status.value in 300..399) {
+            throw InvalidResponseException()
         }
         val error = runCatching { body<ErrorResponseDto>() }.getOrNull()
         throw ApiException(
             status = status.value,
             code = error?.error?.code ?: "http_${status.value}",
             message = error?.error?.message ?: "Request failed with status ${status.value}",
+            details = error?.error?.details.orEmpty(),
         )
     }
 }

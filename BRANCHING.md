@@ -68,3 +68,5 @@ behaviour changes in the same commit unless they cannot be separated.
 - The build is reproducible: dependency changes come with updated lock files and the
   version catalog.
 - Public API and error responses remain consistent with the contract.
+
+Contribution notes use GitHub handles and contain no student IDs, real names or course identifiers.

@@ -14,12 +14,17 @@ The repository is prepared for parallel business implementation:
   are in place. Startup runs the migrations and injects the repository into routing.
 - The API contract, error envelope, contract tests and CI are in place.
 
-## First-day parallel tasks
+## Current parallel tasks
+
+Member A owns the CLI commands, exit codes and service-unavailability handling.
+See [`docs/cli.md`](docs/cli.md) for usage and
+[`docs/contributions/member-a-cli.md`](docs/contributions/member-a-cli.md) for the
+implementation report and handoff. The remaining server work is split below.
 
 The remaining work is split into two tasks with disjoint file ownership. Neither
 task needs changes to the shared composition root, DTOs, build files or contract.
 
-### Task A - cancellation
+### Task C - cancellation
 
 Implement the repository and route so `DELETE /reservations/{id}` cancels an active
 reservation idempotently and returns `204`, or `404` for an unknown id.
@@ -147,7 +152,7 @@ coverage floors.
 
 | Layer | What it covers | Needs Docker | Where |
 | ----- | -------------- | ------------ | ----- |
-| Unit | Domain rules, time ranges, CLI parsing and DTO mapping | No | `domain/src/test`, `cli/src/test` |
+| Unit / client HTTP | Domain rules, time ranges, CLI parsing, Ktor stub request/response handling and failure mapping | No | `domain/src/test`, `cli/src/test` |
 | Contract | Health, auth, 201/400/401/404/409/422/500/501 bodies, validation details and response serialization | No | `service/src/test/.../ContractTest.kt`, `ReservationResponseTest.kt` |
 | Integration | Flyway, exclusion constraint, JDBC repository and the POST to GET HTTP flow against real PostgreSQL | Yes | `service/src/test/.../persistence`, `ReservationFlowIntegrationTest.kt` |
 
@@ -173,7 +178,7 @@ and rounded down; raise them when coverage improves, never lower them.
 | ------ | ---------------------- | ----- |
 | `:domain` | 56.82% | 0.56 |
 | `:service` | 57.40% | 0.57 |
-| `:cli` | 44.69% | 0.44 |
+| `:cli` | 93.28% | 0.44 |
 
 The service measurement was taken without the integration tests, because Docker
 was not running locally. CI executes those tests and produces higher coverage, so
@@ -213,19 +218,25 @@ starting in a partially usable state.
 
 ## CLI
 
-The CLI reads the base URL and token from options or environment variables.
+The CLI implements `add`, `show`, `list` and `cancel`, plus public `health` and
+offline help. Build the installed launcher to preserve its process exit codes:
 
 ```bash
-./gradlew :cli:run --args="health --token dev-token"
-./gradlew :cli:run --args="list --resource-id room-a --date 2026-12-03 --token dev-token"
+./gradlew :cli:installDist
+cli/build/install/room-booking/bin/room-booking health
+cli/build/install/room-booking/bin/room-booking list --resource-id room-a --date 2026-12-10 --token dev-token
 ```
 
 | Variable | Meaning |
 | -------- | ------- |
-| `ROOM_BOOKING_BASE_URL` | Service base URL, default `http://localhost:8080` |
+| `ROOM_BOOKING_URL` | Service base URL, default `http://localhost:8080` |
 | `ROOM_BOOKING_TOKEN` | Bearer token |
 
-Run `./gradlew :cli:run` without arguments to print the usage text.
+On Windows use `cli\build\install\room-booking\bin\room-booking.bat` and inspect
+`$LASTEXITCODE` immediately afterward. Exit codes are 0 success, 1 usage error, 2 service rejection (HTTP 4xx/5xx),
+3 unreachable/timeout and 4 response contract mismatch. Every reservation command
+supports `--help`; `create`/`get` remain aliases for `add`/`show`.
+See [`docs/cli.md`](docs/cli.md) for all commands, timeouts and retry guidance.
 
 ## API contract
 
