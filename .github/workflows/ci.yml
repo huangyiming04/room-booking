@@ -38,6 +38,11 @@ jobs:
       - name: Verify coverage floors
         run: ./gradlew jacocoTestCoverageVerification
 
+      - name: Verify CLI process exit codes
+        run: |
+          ./gradlew :cli:installDist
+          python3 cli/verify_cli.py
+
       - name: Upload verification reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -48,5 +53,6 @@ jobs:
             **/build/reports/ktlint
             **/build/reports/jacoco
             **/build/test-results/test
+            out/verification/cli-process-results.json
           if-no-files-found: warn
           retention-days: 7

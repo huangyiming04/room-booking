@@ -94,7 +94,7 @@ class CommandParserTest {
     @Test
     fun `missing token is a usage error`() {
         assertThrows(UsageException::class.java) {
-            CommandParser.parse(listOf("health"), emptyMap())
+            CommandParser.parse(listOf("get", "--id", "6f0f0f0f-1111-2222-3333-444455556666"), emptyMap())
         }
     }
 

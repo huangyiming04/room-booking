@@ -1,8 +1,10 @@
 package roombooking.cli
 
+import java.net.URI
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
+import java.util.UUID
 
 class UsageException(
     message: String,
@@ -19,14 +21,15 @@ object CommandParser {
 
         Commands:
           health
-          create --resource-id <id> --owner <name> --purpose <text> --starts-at <timestamp> --ends-at <timestamp>
-          get --id <reservation-id>
+          add --resource-id <id> --owner <name> --purpose <text> --starts-at <timestamp> --ends-at <timestamp>
+          show --id <reservation-id>
           list --resource-id <id> --date <yyyy-mm-dd> [--limit <1..100>] [--offset <n>]
           cancel --id <reservation-id>
 
         Global options:
-          --base-url <url>   default: $DEFAULT_BASE_URL or ROOM_BOOKING_BASE_URL
-          --token <token>    required, or ROOM_BOOKING_TOKEN
+          --base-url <url>   default: $DEFAULT_BASE_URL or ROOM_BOOKING_URL
+          --token <token>    required for reservations, or ROOM_BOOKING_TOKEN
+          --help            print usage without connecting to the service
         """.trimIndent()
 
     fun parse(
@@ -34,15 +37,23 @@ object CommandParser {
         env: Map<String, String> = System.getenv(),
     ): Command {
         val commandName = args.firstOrNull() ?: throw UsageException(usage)
+        if (commandName !in setOf("health", "add", "show", "create", "get", "list", "cancel")) {
+            throw UsageException("Unknown command: $commandName\n\n$usage")
+        }
         val options = parseOptions(args.drop(1))
         val baseUrl =
             options["base-url"]
+                ?: env["ROOM_BOOKING_URL"]
                 ?: env["ROOM_BOOKING_BASE_URL"]
                 ?: DEFAULT_BASE_URL
         val token =
             options["token"]
                 ?: env["ROOM_BOOKING_TOKEN"]
-                ?: throw UsageException("Missing --token (or ROOM_BOOKING_TOKEN).\n\n$usage")
+                ?: if (commandName == "health") "" else throw UsageException("Missing --token (or ROOM_BOOKING_TOKEN).")
+        validateBaseUrl(baseUrl)
+        if ((commandName != "health" && token.isBlank()) || token.any { it.isISOControl() }) {
+            throw UsageException("The bearer token must be nonblank and contain no control characters")
+        }
 
         return when (commandName) {
             "health" -> {
@@ -50,25 +61,30 @@ object CommandParser {
                 Command.Health(baseUrl, token)
             }
 
-            "create" -> {
+            "add", "create" -> {
                 ensureOnly(
                     options,
                     GLOBAL_OPTIONS + setOf("resource-id", "owner", "purpose", "starts-at", "ends-at"),
                 )
+                val startsAt = instant(options, "starts-at")
+                val endsAt = instant(options, "ends-at")
+                if (!endsAt.isAfter(startsAt)) {
+                    throw UsageException("--ends-at must be after --starts-at")
+                }
                 Command.Create(
                     baseUrl = baseUrl,
                     token = token,
                     resourceId = required(options, "resource-id"),
-                    owner = required(options, "owner"),
-                    purpose = required(options, "purpose"),
-                    startsAt = instant(options, "starts-at"),
-                    endsAt = instant(options, "ends-at"),
+                    owner = bounded(options, "owner", 100),
+                    purpose = bounded(options, "purpose", 500),
+                    startsAt = startsAt,
+                    endsAt = endsAt,
                 )
             }
 
-            "get" -> {
+            "show", "get" -> {
                 ensureOnly(options, GLOBAL_OPTIONS + "id")
-                Command.Get(baseUrl, token, required(options, "id"))
+                Command.Get(baseUrl, token, reservationId(options))
             }
 
             "list" -> {
@@ -85,13 +101,44 @@ object CommandParser {
 
             "cancel" -> {
                 ensureOnly(options, GLOBAL_OPTIONS + "id")
-                Command.Cancel(baseUrl, token, required(options, "id"))
+                Command.Cancel(baseUrl, token, reservationId(options))
             }
 
             else -> {
                 throw UsageException("Unknown command: $commandName\n\n$usage")
             }
         }
+    }
+
+    private fun validateBaseUrl(value: String) {
+        val uri = runCatching { URI(value) }.getOrNull()
+        if (uri == null || uri.scheme?.lowercase() !in setOf("http", "https") || uri.host.isNullOrBlank() ||
+            uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null ||
+            uri.port == 0 || uri.port > 65535
+        ) {
+            throw UsageException("--base-url must be an absolute HTTP(S) URL without credentials, query or fragment")
+        }
+    }
+
+    private fun bounded(
+        options: Map<String, String>,
+        name: String,
+        maximum: Int,
+    ): String {
+        val value = required(options, name)
+        if (value.length > maximum) {
+            throw UsageException("--$name must contain at most $maximum characters")
+        }
+        return value
+    }
+
+    private fun reservationId(options: Map<String, String>): String {
+        val value = required(options, "id")
+        val parsed = runCatching { UUID.fromString(value) }.getOrNull()
+        if (parsed == null || !parsed.toString().equals(value, ignoreCase = true)) {
+            throw UsageException("--id must be a UUID")
+        }
+        return parsed.toString()
     }
 
     private val GLOBAL_OPTIONS = setOf("base-url", "token")
