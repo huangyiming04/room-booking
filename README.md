@@ -7,13 +7,44 @@ HTTP API, a PostgreSQL schema and a command-line client.
 
 The repository is prepared for parallel business implementation:
 
-- `GET /health` is implemented.
-- Reservation requests are parsed and validated. Valid requests still return
-  `501 not_implemented` until the service handlers are written.
-- The PostgreSQL schema, Flyway migration and a JDBC repository for `create` and
-  `findById` exist. `cancel` and `findByResourceAndDay` are declared and still need
-  implementations.
+- `GET /health`, `POST /reservations` and `GET /reservations/{id}` are implemented.
+- `GET /reservations` (list) and `DELETE /reservations/{id}` (cancel) are the two
+  remaining first-day tasks and still return `501 not_implemented`.
+- The PostgreSQL schema, Flyway migration, JDBC repository and the composition root
+  are in place. Startup runs the migrations and injects the repository into routing.
 - The API contract, error envelope, contract tests and CI are in place.
+
+## First-day parallel tasks
+
+The remaining work is split into two tasks with disjoint file ownership. Neither
+task needs changes to the shared composition root, DTOs, build files or contract.
+
+### Task A - cancellation
+
+Implement the repository and route so `DELETE /reservations/{id}` cancels an active
+reservation idempotently and returns `204`, or `404` for an unknown id.
+
+Files owned by this task:
+
+- `service/src/main/kotlin/roombooking/service/CancelReservationRoute.kt`
+- `service/src/main/kotlin/roombooking/service/persistence/JdbcReservationCancellation.kt`
+- new test `JdbcReservationCancellationTest.kt` under `service/src/test/.../persistence/`
+
+### Task B - day listing
+
+Implement the repository query and route so `GET /reservations?resourceId=&date=`
+returns active reservations overlapping the UTC day, ordered by start time with
+`limit` and `offset`.
+
+Files owned by this task:
+
+- `service/src/main/kotlin/roombooking/service/ListReservationsRoute.kt`
+- `service/src/main/kotlin/roombooking/service/persistence/JdbcReservationDayQuery.kt`
+- new test `JdbcReservationDayQueryTest.kt` under `service/src/test/.../persistence/`
+
+The two tasks do not share editable files. `JdbcReservationRepository` already
+delegates to both helper classes, and `ReservationRoutes` already calls both route
+functions.
 
 ## Quick start
 
@@ -44,8 +75,9 @@ In another terminal:
 curl http://localhost:8080/health
 ```
 
-The reservation endpoints require `Authorization: Bearer dev-token` and currently
-return `501` after validation.
+The reservation endpoints require `Authorization: Bearer dev-token`. Creating and
+reading a reservation work end to end; listing and cancellation return `501` until
+their first-day tasks are done.
 
 ## Technology
 
@@ -91,10 +123,10 @@ Other database commands:
 docker compose down -v           # stop and delete the data volume
 ```
 
-The service itself reads `DATABASE_URL`, `DATABASE_USER` and `DATABASE_PASSWORD`
-from the process environment, not from `.env`. The defaults match `.env.example`.
-If you change the credentials in `.env`, export the matching `DATABASE_*` variables
-before running the service.
+The service reads its database settings from `application.conf`. Each value can be
+overridden with `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD` and
+`DATABASE_POOL_SIZE`. The defaults match `.env.example`. The service does not read
+`.env` itself; export the matching variables if you change the credentials there.
 
 The migration creates the `reservations` table with `starts_at` and `ends_at`
 columns, a check that the end is after the start, and a GiST exclusion constraint
@@ -116,8 +148,8 @@ coverage floors.
 | Layer | What it covers | Needs Docker | Where |
 | ----- | -------------- | ------------ | ----- |
 | Unit | Domain rules, time ranges, CLI parsing and DTO mapping | No | `domain/src/test`, `cli/src/test` |
-| Contract | Health, authentication, 400/401/404/501 bodies and validation details through `testApplication` | No | `service/src/test/.../ContractTest.kt` |
-| Integration | Flyway migration, exclusion constraint and the JDBC repository against real PostgreSQL | Yes | `service/src/test/.../persistence` |
+| Contract | Health, auth, 201/400/401/404/409/422/500/501 bodies, validation details and response serialization | No | `service/src/test/.../ContractTest.kt`, `ReservationResponseTest.kt` |
+| Integration | Flyway, exclusion constraint, JDBC repository and the POST to GET HTTP flow against real PostgreSQL | Yes | `service/src/test/.../persistence`, `ReservationFlowIntegrationTest.kt` |
 
 Useful commands:
 
@@ -140,7 +172,7 @@ and rounded down; raise them when coverage improves, never lower them.
 | Module | Measured line coverage | Floor |
 | ------ | ---------------------- | ----- |
 | `:domain` | 56.82% | 0.56 |
-| `:service` | 47.01% | 0.47 |
+| `:service` | 57.40% | 0.57 |
 | `:cli` | 44.69% | 0.44 |
 
 The service measurement was taken without the integration tests, because Docker
@@ -175,8 +207,9 @@ $env:API_TOKEN = "dev-token"
 | `DATABASE_PASSWORD` | Database password, default `roombooking` |
 | `DATABASE_POOL_SIZE` | Connection pool size, default 10 |
 
-The service does not connect to the database while starting in the current
-skeleton; the repository and handlers will use it once they are wired.
+The service runs Flyway migrations during startup and then serves requests with the
+injected repository. If the database is unreachable, startup fails instead of
+starting in a partially usable state.
 
 ## CLI
 

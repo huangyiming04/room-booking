@@ -148,3 +148,53 @@ and answered `GET /health` and a validation error with the expected bodies.
   create handler and return `422`.
 - Raise the coverage floors as the service tests grow.
 - Add CODEOWNERS when the repository owner handles are decided.
+
+## 2026-12-03 - Shared trunk: create and get vertical slice
+
+The collaboration baseline left the service disconnected from the database. This
+entry closes the shared trunk so the remaining work can split into two independent
+feature tasks.
+
+### Decisions
+
+**Wire the composition root at startup.**
+`Application.module()` now reads the database settings, creates the Hikari pool,
+runs Flyway, injects the repository into routing and closes the pool when the
+application stops. A second `module(repository, apiToken, clock)` overload accepts a
+repository and clock so contract tests never touch a database, while the HTTP flow
+integration test exercises the production composition root against PostgreSQL.
+
+**Introduce the response DTOs before the list feature.**
+`ReservationResponse` and `ReservationPageResponse` mirror the contract exactly, and
+`Instant.toString()` provides UTC values with the `Z` designator. A serialization
+test asserts every field and the page envelope, so the list task only has to supply
+rows, not invent response shapes.
+
+**Implement create and get end to end.**
+`POST /reservations` runs contract validation, domain rules and repository create,
+then returns `201` with `Location` and the reservation body. SQLSTATE `23P01` maps to
+`409 time_conflict`; other SQL errors log server-side and return a generic `500`.
+`GET /reservations/{id}` returns `200` or `404`. Domain semantic violations such as
+a past start or a duration above eight hours return `422`, separate from the `400`
+parameter errors.
+
+**Split the remaining work by file ownership.**
+`cancel` and `findByResourceAndDay` now live in separate helper classes and separate
+route files. `JdbcReservationRepository` and `ReservationRoutes` already delegate to
+them, so the two remaining tasks can proceed without editing shared files.
+
+### Verification
+
+`./gradlew clean build --rerun-tasks` passes with 54 tests: 27 unit, 20 contract and
+serialization, 7 integration. Docker was still unavailable locally, so all 7
+integration tests were skipped with explicit messages; the migration SQL and the
+production composition root have not yet run against a real PostgreSQL locally. CI
+runs them on a Docker-capable runner. Measured line coverage is 56.82% for domain,
+57.40% for service and 44.69% for cli; the service floor rose from 0.47 to 0.57.
+
+### Open items
+
+- Task A: cancellation route and JDBC implementation.
+- Task B: day listing route and JDBC query.
+- Raise the coverage floors when the remaining tests land.
+- Add CODEOWNERS when the owner handles are decided.
