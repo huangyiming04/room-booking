@@ -96,7 +96,7 @@ class CliHttpTest {
     fun `list encodes query parameters and displays pagination metadata`() {
         HttpFixture(200, """{"items":[$reservation],"limit":2,"offset":3}""").use { server ->
             val result =
-                run(server, listOf("list", "--resource-id", "room & 中文", "--date", "2026-12-10", "--limit", "2", "--offset", "3"))
+                run(server, listOf("list", "--resource-id", "room & café", "--date", "2026-12-10", "--limit", "2", "--offset", "3"))
             assertEquals(0, result.code)
             assertTrue(result.out.contains("limit: 2 | offset: 3 | count: 1"))
             assertEquals("GET", server.requests.single().method)
@@ -106,7 +106,7 @@ class CliHttpTest {
                     val pair = it.split("=", limit = 2)
                     URLDecoder.decode(pair[0], StandardCharsets.UTF_8) to URLDecoder.decode(pair[1], StandardCharsets.UTF_8)
                 }
-            assertEquals(mapOf("resourceId" to "room & 中文", "date" to "2026-12-10", "limit" to "2", "offset" to "3"), query)
+            assertEquals(mapOf("resourceId" to "room & café", "date" to "2026-12-10", "limit" to "2", "offset" to "3"), query)
         }
     }
 

@@ -201,7 +201,7 @@ runs them on a Docker-capable runner. Measured line coverage is 56.82% for domai
 
 ## 2026-12-03 - Member A: CLI commands, exit codes and unavailable service
 
-Author: Kai Junhan (开俊涵), student 202583930010, Software Engineering 01.
+Author: `Kai-Junhan`.
 Branch: `feat/cli-commands-and-exit-codes`, based on `d314ff1`.
 
 ### Scope and decisions
@@ -301,3 +301,22 @@ The preceding log entry is historical evidence of the first implementation;
 its 0-7 exit mapping is superseded by this revision. PR #5 requires another
 member's approval and merge; no review approval or integrated B/C success is
 claimed by these local checks.
+
+## 2026-12-03 - Contribution-note publication conventions
+
+Author: `Kai-Junhan`.
+
+The follow-up review of PR #5 confirmed that the CLI behavior matches Issue #1.
+It requested two content changes: contribution records use the GitHub handle
+without personal or course identifiers, and the query-encoding fixture uses
+`room & café` so the sample remains non-ASCII within the English repository.
+Both the input and expected decoded resource id were updated together, preserving
+the URL-encoding assertion. `BRANCHING.md` now explicitly records the contribution
+note convention for the other work streams.
+
+`gradlew.bat :cli:check` passed: 55 tests, no failures or skips, ktlint and the
+existing coverage gate passed. A tracked-file scan found no remaining Chinese
+text or the removed identifiers. Runtime sources and HTTP behavior are unchanged.
+Local backup, hashes, review records and test output are kept under ignored
+`out/verification/content-review-fix/`; restoring the original files into a separate
+copy was verified by SHA256. PR approval and merge remain another member's action.

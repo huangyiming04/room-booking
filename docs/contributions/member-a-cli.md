@@ -2,9 +2,7 @@
 
 | Field | Value |
 | ----- | ----- |
-| Author | Kai Junhan (开俊涵) |
-| Student ID | 202583930010 |
-| Class | Software Engineering 01 |
+| Author | `Kai-Junhan` |
 | Work date | 2026-12-03 |
 | Branch | `feat/cli-commands-and-exit-codes` |
 | Main synchronized before revision | `6b12b81` |
