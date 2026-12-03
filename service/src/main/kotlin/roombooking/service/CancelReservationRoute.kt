@@ -4,22 +4,41 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
+import roombooking.domain.ReservationId
 import roombooking.service.persistence.ReservationRepository
+import java.sql.SQLException
 
 /**
- * First-day parallel task: implement DELETE /reservations/{id} with the repository
- * cancellation. Files owned by this task: this file and
- * persistence/JdbcReservationCancellation.kt.
+ * `DELETE /reservations/{id}` cancels a reservation and keeps the row for history.
+ *
+ * The repository reports whether the id matched a row, so an unknown id becomes a
+ * `404` and a repeated cancellation still becomes a `204`. The route never renders the
+ * reservation: success is a bodyless `204` exactly as the contract says.
  */
-@Suppress("UNUSED_PARAMETER")
 internal fun Route.cancelReservationRoute(repository: ReservationRepository) {
     delete("/{id}") {
-        val violation = validateReservationId(call.parameters["id"])
+        val idValue = call.parameters["id"]
+        val violation = validateReservationId(idValue)
         if (violation != null) {
             call.respondValidation(listOf(violation))
             return@delete
         }
 
-        call.respond(HttpStatusCode.NotImplemented, notImplementedResponse())
+        val cancelled =
+            try {
+                repository.cancel(ReservationId(checkNotNull(idValue)))
+            } catch (exception: SQLException) {
+                call.respondRepositoryFailure(exception)
+                return@delete
+            }
+
+        if (cancelled) {
+            call.respond(HttpStatusCode.NoContent)
+        } else {
+            call.respond(
+                HttpStatusCode.NotFound,
+                errorResponse("not_found", "Reservation not found"),
+            )
+        }
     }
 }
