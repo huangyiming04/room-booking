@@ -7,12 +7,11 @@ description in [`contract/openapi.yaml`](../contract/openapi.yaml) mirrors it. C
 the contract only through a pull request that updates both files and every affected
 client.
 
-Implementation status: `GET /health`, `POST /reservations` and
-`GET /reservations/{id}` are implemented end to end. Creating a reservation returns
-`201` or the documented `400`, `409` and `422` errors; reading one returns `200` or
-`404`. The list endpoint follows the frozen window, ordering and pagination rules
-below. Cancellation still returns `501 not_implemented` until its first-day task is
-done.
+Implementation status: all four reservation endpoints are implemented end to end.
+`GET /health` is public. Creating a reservation returns `201` or the documented `400`,
+`409` and `422` errors; reading one returns `200` or `404`; the day listing follows the
+frozen window, ordering and pagination rules below; and cancelling returns `204` or
+`404`.
 
 ## Base URL
 
@@ -95,7 +94,6 @@ shape:
 | 409 | The requested period overlaps an active reservation for the same resource |
 | 422 | The request is well-formed but cannot be accepted: start in the past, duration above the limit |
 | 500 | Unexpected server failure |
-| 501 | Reservation handling is not implemented yet in the current skeleton |
 
 ### Error codes
 
@@ -108,7 +106,6 @@ shape:
 | `time_conflict` | 409 | Active reservation overlaps the requested interval |
 | `unprocessable` | 422 | Valid request rejected by a business rule |
 | `internal_error` | 500 | Unexpected server failure |
-| `not_implemented` | 501 | The handler is not implemented yet in the skeleton |
 
 ## Reservation object
 
