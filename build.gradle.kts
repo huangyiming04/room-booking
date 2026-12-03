@@ -14,6 +14,15 @@ plugins {
 val ktlintVersion = libs.versions.ktlint.get()
 val jacocoVersion = libs.versions.jacoco.get()
 
+// Coverage ratchets: these are the measured line-coverage floors at the time of
+// writing. Raise them when coverage improves; never lower them.
+val coverageFloors =
+    mapOf(
+        "domain" to "0.56".toBigDecimal(),
+        "service" to "0.47".toBigDecimal(),
+        "cli" to "0.44".toBigDecimal(),
+    )
+
 allprojects {
     group = "roombooking"
     version = "0.1.0"
@@ -64,7 +73,8 @@ subprojects {
         violationRules {
             rule {
                 limit {
-                    minimum = "0.0".toBigDecimal()
+                    counter = "LINE"
+                    minimum = coverageFloors[project.name] ?: "0.0".toBigDecimal()
                 }
             }
         }
