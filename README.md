@@ -56,8 +56,10 @@ functions.
 Requirements:
 
 - JDK 25.
-- Docker with Compose for the local database and the integration tests. The build
-  itself does not need Docker.
+- Docker with Compose for the local database and the integration tests. The `build`
+  task itself does not need Docker, but without it the integration tests are skipped,
+  which drops service line coverage to about 0.54 — below the 0.57 floor — so
+  `./gradlew jacocoTestCoverageVerification` fails locally. CI always runs them.
 
 ```bash
 cp .env.example .env
