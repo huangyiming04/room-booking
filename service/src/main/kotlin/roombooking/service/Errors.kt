@@ -2,6 +2,7 @@ package roombooking.service
 
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.install
 import io.ktor.server.application.log
 import io.ktor.server.plugins.BadRequestException
@@ -11,6 +12,7 @@ import io.ktor.server.response.respond
 import kotlinx.serialization.Serializable
 import roombooking.domain.DomainError
 import roombooking.domain.Violation
+import java.sql.SQLException
 
 @Serializable
 data class ErrorResponse(
@@ -99,3 +101,49 @@ fun Application.installErrorHandling() {
 
 private fun toDetail(violation: Violation): ErrorDetail =
     ErrorDetail(field = violation.field, issue = violation.code, message = violation.message)
+
+fun notImplementedResponse(): ErrorResponse =
+    errorResponse(
+        code = "not_implemented",
+        message = "Reservation handlers are not implemented yet",
+    )
+
+suspend fun ApplicationCall.respondValidation(violations: List<RequestViolation>) {
+    respond(
+        HttpStatusCode.BadRequest,
+        errorResponse(
+            code = "validation_failed",
+            message = "One or more fields are invalid",
+            details = violations.toErrorDetails(),
+        ),
+    )
+}
+
+suspend fun ApplicationCall.respondUnprocessable(violations: List<RequestViolation>) {
+    respond(
+        HttpStatusCode.UnprocessableEntity,
+        errorResponse(
+            code = "unprocessable",
+            message = "The request cannot be accepted",
+            details = violations.toErrorDetails(),
+        ),
+    )
+}
+
+suspend fun ApplicationCall.respondRepositoryFailure(exception: SQLException) {
+    if (exception.sqlState == "23P01") {
+        respond(
+            HttpStatusCode.Conflict,
+            errorResponse("time_conflict", "The requested period overlaps an active reservation"),
+        )
+    } else {
+        application.log.error("Database error while serving ${request.uri}", exception)
+        respond(
+            HttpStatusCode.InternalServerError,
+            errorResponse("internal_error", "Unexpected server error"),
+        )
+    }
+}
+
+private fun List<RequestViolation>.toErrorDetails(): List<ErrorDetail> =
+    map { ErrorDetail(field = it.field, issue = it.issue, message = it.message) }

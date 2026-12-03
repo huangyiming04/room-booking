@@ -19,6 +19,9 @@ import javax.sql.DataSource
 class JdbcReservationRepository(
     private val dataSource: DataSource,
 ) : ReservationRepository {
+    private val cancellation = JdbcReservationCancellation(dataSource)
+    private val dayQuery = JdbcReservationDayQuery(dataSource)
+
     override suspend fun create(
         draft: ReservationDraft,
         createdAt: Instant,
@@ -62,14 +65,14 @@ class JdbcReservationRepository(
             }
         }
 
-    override suspend fun cancel(id: ReservationId): Boolean = TODO("Cancellation is not implemented yet")
+    override suspend fun cancel(id: ReservationId): Boolean = cancellation.cancel(id)
 
     override suspend fun findByResourceAndDay(
         resourceId: ResourceId,
         day: LocalDate,
         limit: Int,
         offset: Int,
-    ): List<Reservation> = TODO("Day listing is not implemented yet")
+    ): List<Reservation> = dayQuery.findByResourceAndDay(resourceId, day, limit, offset)
 
     private fun ResultSet.toReservation(): Reservation =
         Reservation(

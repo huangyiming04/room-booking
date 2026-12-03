@@ -9,8 +9,7 @@ import java.security.MessageDigest
 
 const val AUTH_PROVIDER: String = "api-token"
 
-fun Application.installApiAuthentication() {
-    val expectedToken = environment.config.property("app.apiToken").getString()
+fun Application.installApiAuthentication(expectedToken: String) {
     require(expectedToken.isNotBlank()) { "app.apiToken must not be blank" }
 
     install(Authentication) {

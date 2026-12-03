@@ -1,6 +1,7 @@
 package roombooking.service
 
 import io.ktor.client.HttpClient
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -11,17 +12,29 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
-import io.ktor.server.config.MapApplicationConfig
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import roombooking.domain.Reservation
+import roombooking.domain.ReservationId
+import roombooking.domain.ReservationStatus
+import roombooking.domain.ResourceId
+import roombooking.domain.TimeRange
+import roombooking.service.persistence.ReservationRepository
+import java.sql.SQLException
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 
 class ContractTest {
     private val token = "test-token"
+    private val now = Instant.parse("2026-12-03T08:00:00Z")
+    private val clock = Clock.fixed(now, ZoneOffset.UTC)
     private val json =
         Json {
             ignoreUnknownKeys = true
@@ -101,10 +114,7 @@ class ContractTest {
     fun `create rejects an end before the start`() =
         testApplication {
             configureTestApp()
-            val response =
-                client.authorizedPost(
-                    createBody(endsAt = "2026-12-03T08:00:00Z"),
-                )
+            val response = client.authorizedPost(createBody(endsAt = "2026-12-03T08:00:00Z"))
             val error = assertError(response, HttpStatusCode.BadRequest, "validation_failed")
 
             assertTrue(error.details.any { it.field == "endsAt" && it.issue == "invalid_range" })
@@ -120,21 +130,148 @@ class ContractTest {
         }
 
     @Test
-    fun `valid create request still returns not implemented`() =
+    fun `valid create returns 201 with location and reservation body`() =
         testApplication {
-            configureTestApp()
+            val repository =
+                FakeReservationRepository(
+                    createHandler = { draft, createdAt -> reservationFor(draft, createdAt) },
+                )
+            configureTestApp(repository)
             val response = client.authorizedPost(createBody())
 
-            val error = assertError(response, HttpStatusCode.NotImplemented, "not_implemented")
+            assertEquals(HttpStatusCode.Created, response.status)
+            assertEquals(
+                "/reservations/$RESERVATION_ID",
+                response.headers[HttpHeaders.Location],
+            )
+
+            val body = json.decodeFromString<ReservationResponse>(response.bodyAsText())
+            assertEquals(RESERVATION_ID, body.id)
+            assertEquals("room-a", body.resourceId)
+            assertEquals("alice", body.owner)
+            assertEquals("Sprint planning", body.purpose)
+            assertEquals("2026-12-03T09:00:00Z", body.startsAt)
+            assertEquals("2026-12-03T10:00:00Z", body.endsAt)
+            assertEquals("ACTIVE", body.status)
+            assertEquals("2026-12-03T08:00:00Z", body.createdAt)
+        }
+
+    @Test
+    fun `overlapping reservation returns 409 without leaking sql details`() =
+        testApplication {
+            val repository =
+                FakeReservationRepository(
+                    createHandler = { _, _ ->
+                        throw SQLException("duplicate key value violates exclusion constraint", "23P01")
+                    },
+                )
+            configureTestApp(repository)
+            val response = client.authorizedPost(createBody())
+
+            val error = assertError(response, HttpStatusCode.Conflict, "time_conflict")
+            assertFalse(error.message.contains("exclusion constraint"))
             assertTrue(error.details.isEmpty())
         }
 
-    private fun ApplicationTestBuilder.configureTestApp() {
-        environment {
-            config = MapApplicationConfig("app.apiToken" to token)
+    @Test
+    fun `unexpected database error returns 500 without leaking sql details`() =
+        testApplication {
+            val repository =
+                FakeReservationRepository(
+                    createHandler = { _, _ ->
+                        throw SQLException("password authentication failed for user", "08006")
+                    },
+                )
+            configureTestApp(repository)
+            val response = client.authorizedPost(createBody())
+
+            val error = assertError(response, HttpStatusCode.InternalServerError, "internal_error")
+            assertFalse(error.message.contains("password"))
+            assertTrue(error.details.isEmpty())
         }
+
+    @Test
+    fun `a start in the past returns 422`() =
+        testApplication {
+            configureTestApp()
+            val response =
+                client.authorizedPost(
+                    createBody(
+                        startsAt = "2026-12-03T07:00:00Z",
+                        endsAt = "2026-12-03T07:30:00Z",
+                    ),
+                )
+
+            val error = assertError(response, HttpStatusCode.UnprocessableEntity, "unprocessable")
+            assertTrue(error.details.any { it.field == "startsAt" && it.issue == "start_in_past" })
+        }
+
+    @Test
+    fun `a duration above the limit returns 422`() =
+        testApplication {
+            configureTestApp()
+            val response =
+                client.authorizedPost(
+                    createBody(
+                        startsAt = "2026-12-03T09:00:00Z",
+                        endsAt = "2026-12-03T18:00:00Z",
+                    ),
+                )
+
+            val error = assertError(response, HttpStatusCode.UnprocessableEntity, "unprocessable")
+            assertTrue(error.details.any { it.field == "endsAt" && it.issue == "duration_exceeded" })
+        }
+
+    @Test
+    fun `get unknown reservation returns 404`() =
+        testApplication {
+            configureTestApp()
+            val response = client.authorizedGet("/reservations/$RESERVATION_ID")
+
+            assertError(response, HttpStatusCode.NotFound, "not_found")
+        }
+
+    @Test
+    fun `get existing reservation returns 200 with the reservation body`() =
+        testApplication {
+            val repository =
+                FakeReservationRepository(
+                    findByIdHandler = { id -> if (id.value == RESERVATION_ID) sampleReservation() else null },
+                )
+            configureTestApp(repository)
+            val response = client.authorizedGet("/reservations/$RESERVATION_ID")
+
+            assertEquals(HttpStatusCode.OK, response.status)
+            val body = json.decodeFromString<ReservationResponse>(response.bodyAsText())
+            assertEquals(RESERVATION_ID, body.id)
+            assertEquals("room-a", body.resourceId)
+            assertEquals("2026-12-03T09:00:00Z", body.startsAt)
+            assertEquals("2026-12-03T10:00:00Z", body.endsAt)
+            assertEquals("2026-12-03T08:00:00Z", body.createdAt)
+        }
+
+    @Test
+    fun `list remains a 501 placeholder`() =
+        testApplication {
+            configureTestApp()
+            val response =
+                client.authorizedGet("/reservations?resourceId=room-a&date=2026-12-03")
+
+            assertError(response, HttpStatusCode.NotImplemented, "not_implemented")
+        }
+
+    @Test
+    fun `cancel remains a 501 placeholder`() =
+        testApplication {
+            configureTestApp()
+            val response = client.authorizedDelete("/reservations/$RESERVATION_ID")
+
+            assertError(response, HttpStatusCode.NotImplemented, "not_implemented")
+        }
+
+    private fun ApplicationTestBuilder.configureTestApp(repository: ReservationRepository = FakeReservationRepository()) {
         application {
-            module()
+            module(repository, token, clock)
         }
     }
 
@@ -150,19 +287,56 @@ class ContractTest {
             setBody(body)
         }
 
+    private suspend fun HttpClient.authorizedDelete(path: String): HttpResponse =
+        delete(path) {
+            header(HttpHeaders.Authorization, "Bearer $token")
+        }
+
     private fun createBody(
+        resourceId: String = "room-a",
         owner: String = "alice",
+        purpose: String = "Sprint planning",
+        startsAt: String = "2026-12-03T09:00:00Z",
         endsAt: String = "2026-12-03T10:00:00Z",
     ): String =
         """
         {
-          "resourceId": "room-a",
+          "resourceId": "$resourceId",
           "owner": "$owner",
-          "purpose": "Sprint planning",
-          "startsAt": "2026-12-03T09:00:00Z",
+          "purpose": "$purpose",
+          "startsAt": "$startsAt",
           "endsAt": "$endsAt"
         }
         """.trimIndent()
+
+    private fun reservationFor(
+        draft: roombooking.domain.ReservationDraft,
+        createdAt: Instant,
+    ): Reservation =
+        Reservation(
+            id = ReservationId(RESERVATION_ID),
+            resourceId = ResourceId(draft.resourceId),
+            owner = draft.owner,
+            purpose = draft.purpose,
+            period = TimeRange(draft.startsAt, draft.endsAt),
+            createdAt = createdAt,
+            status = ReservationStatus.ACTIVE,
+        )
+
+    private fun sampleReservation(): Reservation =
+        Reservation(
+            id = ReservationId(RESERVATION_ID),
+            resourceId = ResourceId("room-a"),
+            owner = "alice",
+            purpose = "Sprint planning",
+            period =
+                TimeRange(
+                    Instant.parse("2026-12-03T09:00:00Z"),
+                    Instant.parse("2026-12-03T10:00:00Z"),
+                ),
+            createdAt = Instant.parse("2026-12-03T08:00:00Z"),
+            status = ReservationStatus.ACTIVE,
+        )
 
     private suspend fun assertError(
         response: HttpResponse,
@@ -174,10 +348,15 @@ class ContractTest {
         assertNotNull(contentType)
         assertTrue(contentType!!.startsWith("application/json"))
 
-        val body = json.decodeFromString<ErrorResponse>(response.bodyAsText())
+        val text = response.bodyAsText()
+        val body = json.decodeFromString<ErrorResponse>(text)
         assertEquals(expectedCode, body.error.code)
         assertTrue(body.error.message.isNotBlank())
         assertNotNull(body.error.details)
         return body.error
+    }
+
+    private companion object {
+        const val RESERVATION_ID = "11111111-1111-1111-1111-111111111111"
     }
 }

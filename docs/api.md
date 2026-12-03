@@ -7,10 +7,11 @@ description in [`contract/openapi.yaml`](../contract/openapi.yaml) mirrors it. C
 the contract only through a pull request that updates both files and every affected
 client.
 
-Implementation status: `GET /health` is implemented. Reservation endpoints validate
-their parameters and return `400` for malformed or invalid input, but valid requests
-still respond with `501 not_implemented` until the persistence and service layers are
-built. The contract below defines the target behaviour.
+Implementation status: `GET /health`, `POST /reservations` and
+`GET /reservations/{id}` are implemented end to end. Creating a reservation returns
+`201` or the documented `400`, `409` and `422` errors; reading one returns `200` or
+`404`. The list endpoint and cancellation still return `501 not_implemented` until
+their first-day tasks are done.
 
 ## Base URL
 

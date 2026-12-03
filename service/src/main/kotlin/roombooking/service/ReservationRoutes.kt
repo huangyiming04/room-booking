@@ -1,17 +1,23 @@
 package roombooking.service
 
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receiveText
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
-import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import roombooking.domain.ReservationId
+import roombooking.domain.ReservationRules
+import roombooking.service.persistence.ReservationRepository
+import java.sql.SQLException
+import java.time.Clock
+import java.time.Instant
 
 @Serializable
 data class HealthResponse(
@@ -23,62 +29,79 @@ private val requestJson =
         ignoreUnknownKeys = false
     }
 
-fun Route.reservationRoutes() {
+fun Route.reservationRoutes(
+    repository: ReservationRepository,
+    clock: Clock,
+) {
     route("/reservations") {
-        post {
-            val request = decodeCreateRequest(call.receiveText())
-            if (request == null) {
-                call.respond(
-                    HttpStatusCode.BadRequest,
-                    errorResponse("invalid_request", "The request body could not be parsed"),
-                )
+        createReservationRoute(repository, clock)
+        getReservationRoute(repository)
+        listReservationsRoute(repository)
+        cancelReservationRoute(repository)
+    }
+}
+
+private fun Route.createReservationRoute(
+    repository: ReservationRepository,
+    clock: Clock,
+) {
+    post {
+        val request = decodeCreateRequest(call.receiveText())
+        if (request == null) {
+            call.respond(
+                HttpStatusCode.BadRequest,
+                errorResponse("invalid_request", "The request body could not be parsed"),
+            )
+            return@post
+        }
+
+        val validation = validateCreateRequest(request)
+        if (validation.violations.isNotEmpty() || validation.draft == null) {
+            call.respondValidation(validation.violations)
+            return@post
+        }
+
+        val now = Instant.now(clock)
+        val domain = ReservationRules.validate(validation.draft, now)
+        if (domain.hasInvalid) {
+            call.respondValidation(domain.violations.map { it.toRequestViolation() })
+            return@post
+        }
+        if (!domain.isAcceptable) {
+            call.respondUnprocessable(domain.violations.map { it.toRequestViolation() })
+            return@post
+        }
+
+        val reservation =
+            try {
+                repository.create(validation.draft, now)
+            } catch (exception: SQLException) {
+                call.respondRepositoryFailure(exception)
                 return@post
             }
 
-            val violations = validateCreateRequest(request)
-            if (violations.isNotEmpty()) {
-                call.respondValidation(violations)
-                return@post
-            }
+        call.response.header(HttpHeaders.Location, "/reservations/${reservation.id.value}")
+        call.respond(HttpStatusCode.Created, reservation.toResponse())
+    }
+}
 
-            call.respond(HttpStatusCode.NotImplemented, notImplemented())
+private fun Route.getReservationRoute(repository: ReservationRepository) {
+    get("/{id}") {
+        val idValue = call.parameters["id"]
+        val violation = validateReservationId(idValue)
+        if (violation != null) {
+            call.respondValidation(listOf(violation))
+            return@get
         }
 
-        get {
-            val parameters = call.request.queryParameters
-            val violations =
-                validateListQuery(
-                    resourceId = parameters["resourceId"],
-                    date = parameters["date"],
-                    limit = parameters["limit"],
-                    offset = parameters["offset"],
-                )
-            if (violations.isNotEmpty()) {
-                call.respondValidation(violations)
-                return@get
-            }
-
-            call.respond(HttpStatusCode.NotImplemented, notImplemented())
-        }
-
-        get("/{id}") {
-            val violation = validateReservationId(call.parameters["id"])
-            if (violation != null) {
-                call.respondValidation(listOf(violation))
-                return@get
-            }
-
-            call.respond(HttpStatusCode.NotImplemented, notImplemented())
-        }
-
-        delete("/{id}") {
-            val violation = validateReservationId(call.parameters["id"])
-            if (violation != null) {
-                call.respondValidation(listOf(violation))
-                return@delete
-            }
-
-            call.respond(HttpStatusCode.NotImplemented, notImplemented())
+        val reservation = repository.findById(ReservationId(checkNotNull(idValue)))
+        if (reservation == null) {
+            call.respond(
+                HttpStatusCode.NotFound,
+                errorResponse("not_found", "Reservation not found"),
+            )
+        } else {
+            call.respond(HttpStatusCode.OK, reservation.toResponse())
         }
     }
 }
@@ -91,23 +114,3 @@ private fun decodeCreateRequest(body: String): CreateReservationRequest? =
     } catch (_: IllegalArgumentException) {
         null
     }
-
-private suspend fun ApplicationCall.respondValidation(violations: List<RequestViolation>) {
-    respond(
-        HttpStatusCode.BadRequest,
-        errorResponse(
-            code = "validation_failed",
-            message = "One or more fields are invalid",
-            details =
-                violations.map {
-                    ErrorDetail(field = it.field, issue = it.issue, message = it.message)
-                },
-        ),
-    )
-}
-
-private fun notImplemented(): ErrorResponse =
-    errorResponse(
-        code = "not_implemented",
-        message = "Reservation handlers are not implemented yet",
-    )

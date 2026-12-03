@@ -1,8 +1,9 @@
 package roombooking.service
 
+import roombooking.domain.ReservationDraft
 import roombooking.domain.ReservationRules
+import roombooking.domain.Violation
 import java.time.Instant
-import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
 import java.util.UUID
@@ -13,85 +14,57 @@ data class RequestViolation(
     val message: String,
 )
 
-fun validateCreateRequest(request: CreateReservationRequest): List<RequestViolation> =
-    buildList {
-        if (request.resourceId.isBlank()) {
-            add(RequestViolation("resourceId", "required", "resourceId must not be blank"))
-        }
-        if (request.owner.isBlank()) {
-            add(RequestViolation("owner", "required", "owner must not be blank"))
-        } else if (request.owner.length > ReservationRules.MAX_OWNER_LENGTH) {
-            add(
-                RequestViolation(
-                    "owner",
-                    "too_long",
-                    "owner must be at most ${ReservationRules.MAX_OWNER_LENGTH} characters",
-                ),
-            )
-        }
-        if (request.purpose.isBlank()) {
-            add(RequestViolation("purpose", "required", "purpose must not be blank"))
-        } else if (request.purpose.length > ReservationRules.MAX_PURPOSE_LENGTH) {
-            add(
-                RequestViolation(
-                    "purpose",
-                    "too_long",
-                    "purpose must be at most ${ReservationRules.MAX_PURPOSE_LENGTH} characters",
-                ),
-            )
-        }
+data class CreateRequestValidation(
+    val violations: List<RequestViolation>,
+    val draft: ReservationDraft?,
+)
 
-        val startsAt = timestamp("startsAt", request.startsAt, this)
-        val endsAt = timestamp("endsAt", request.endsAt, this)
-        if (startsAt != null && endsAt != null && !endsAt.isAfter(startsAt)) {
-            add(RequestViolation("endsAt", "invalid_range", "endsAt must be after startsAt"))
-        }
+fun validateCreateRequest(request: CreateReservationRequest): CreateRequestValidation {
+    val violations = mutableListOf<RequestViolation>()
+    if (request.resourceId.isBlank()) {
+        violations += RequestViolation("resourceId", "required", "resourceId must not be blank")
+    }
+    if (request.owner.isBlank()) {
+        violations += RequestViolation("owner", "required", "owner must not be blank")
+    } else if (request.owner.length > ReservationRules.MAX_OWNER_LENGTH) {
+        violations +=
+            RequestViolation(
+                "owner",
+                "too_long",
+                "owner must be at most ${ReservationRules.MAX_OWNER_LENGTH} characters",
+            )
+    }
+    if (request.purpose.isBlank()) {
+        violations += RequestViolation("purpose", "required", "purpose must not be blank")
+    } else if (request.purpose.length > ReservationRules.MAX_PURPOSE_LENGTH) {
+        violations +=
+            RequestViolation(
+                "purpose",
+                "too_long",
+                "purpose must be at most ${ReservationRules.MAX_PURPOSE_LENGTH} characters",
+            )
     }
 
-fun validateListQuery(
-    resourceId: String?,
-    date: String?,
-    limit: String?,
-    offset: String?,
-): List<RequestViolation> =
-    buildList {
-        if (resourceId.isNullOrBlank()) {
-            add(RequestViolation("resourceId", "required", "resourceId must not be blank"))
-        }
-        if (date.isNullOrBlank()) {
-            add(RequestViolation("date", "required", "date must not be blank"))
+    val startsAt = timestamp("startsAt", request.startsAt, violations)
+    val endsAt = timestamp("endsAt", request.endsAt, violations)
+    if (startsAt != null && endsAt != null && !endsAt.isAfter(startsAt)) {
+        violations += RequestViolation("endsAt", "invalid_range", "endsAt must be after startsAt")
+    }
+
+    val draft =
+        if (startsAt != null && endsAt != null) {
+            ReservationDraft(
+                resourceId = request.resourceId,
+                owner = request.owner,
+                purpose = request.purpose,
+                startsAt = startsAt,
+                endsAt = endsAt,
+            )
         } else {
-            try {
-                LocalDate.parse(date)
-            } catch (_: DateTimeParseException) {
-                add(RequestViolation("date", "invalid_format", "date must use the yyyy-mm-dd format"))
-            }
+            null
         }
-        if (limit != null) {
-            val value = limit.toIntOrNull()
-            when {
-                value == null -> {
-                    add(RequestViolation("limit", "invalid_format", "limit must be an integer"))
-                }
-
-                value !in 1..100 -> {
-                    add(RequestViolation("limit", "out_of_range", "limit must be between 1 and 100"))
-                }
-            }
-        }
-        if (offset != null) {
-            val value = offset.toIntOrNull()
-            when {
-                value == null -> {
-                    add(RequestViolation("offset", "invalid_format", "offset must be an integer"))
-                }
-
-                value < 0 -> {
-                    add(RequestViolation("offset", "out_of_range", "offset must be zero or greater"))
-                }
-            }
-        }
-    }
+    return CreateRequestValidation(violations = violations, draft = draft)
+}
 
 fun validateReservationId(id: String?): RequestViolation? {
     if (id.isNullOrBlank()) {
@@ -105,25 +78,26 @@ fun validateReservationId(id: String?): RequestViolation? {
     }
 }
 
+fun Violation.toRequestViolation(): RequestViolation = RequestViolation(field, code, message)
+
 private fun timestamp(
     field: String,
     value: String,
     violations: MutableList<RequestViolation>,
 ): Instant? {
     if (value.isBlank()) {
-        violations.add(RequestViolation(field, "required", "$field must not be blank"))
+        violations += RequestViolation(field, "required", "$field must not be blank")
         return null
     }
     return try {
         OffsetDateTime.parse(value).toInstant()
     } catch (_: DateTimeParseException) {
-        violations.add(
+        violations +=
             RequestViolation(
                 field,
                 "invalid_format",
                 "$field must be an ISO 8601 timestamp with an offset",
-            ),
-        )
+            )
         null
     }
 }
