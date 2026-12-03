@@ -10,8 +10,9 @@ client.
 Implementation status: `GET /health`, `POST /reservations` and
 `GET /reservations/{id}` are implemented end to end. Creating a reservation returns
 `201` or the documented `400`, `409` and `422` errors; reading one returns `200` or
-`404`. The list endpoint and cancellation still return `501 not_implemented` until
-their first-day tasks are done.
+`404`. The list endpoint follows the frozen window, ordering and pagination rules
+below. Cancellation still returns `501 not_implemented` until its first-day task is
+done.
 
 ## Base URL
 

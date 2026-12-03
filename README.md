@@ -8,8 +8,8 @@ HTTP API, a PostgreSQL schema and a command-line client.
 The repository is prepared for parallel business implementation:
 
 - `GET /health`, `POST /reservations` and `GET /reservations/{id}` are implemented.
-- `GET /reservations` (list) and `DELETE /reservations/{id}` (cancel) are the two
-  remaining first-day tasks and still return `501 not_implemented`.
+- `DELETE /reservations/{id}` (cancel) is the remaining first-day task and still
+  returns `501 not_implemented`.
 - The PostgreSQL schema, Flyway migration, JDBC repository and the composition root
   are in place. Startup runs the migrations and injects the repository into routing.
 - The API contract, error envelope, contract tests and CI are in place.
@@ -75,9 +75,9 @@ In another terminal:
 curl http://localhost:8080/health
 ```
 
-The reservation endpoints require `Authorization: Bearer dev-token`. Creating and
-reading a reservation work end to end; listing and cancellation return `501` until
-their first-day tasks are done.
+The reservation endpoints require `Authorization: Bearer dev-token`. Creating,
+reading and listing reservations work end to end; cancellation returns `501` until
+its first-day task is done.
 
 ## Technology
 
