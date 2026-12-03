@@ -509,3 +509,37 @@ HTTP 200
 `./gradlew :service:run` also answered `GET /health` with `200` and
 `{"status":"ok"}`. The full `./gradlew build` stays green, including the contract tests
 and the PostgreSQL integration tests.
+
+## 2026-12-03 - First release: v0.1.0
+
+### Result
+
+Annotated tag `v0.1.0` points at `fefa64d`, the merge commit of pull request #8. That
+commit's `CI` run (47109382606) passed on `main`, including the packaged-server smoke
+test, so no local rerun was needed before tagging.
+
+The `Release` workflow (47109924558) passed on its first attempt and published
+https://github.com/huangyiming04/room-booking/releases/tag/v0.1.0 with the asset
+`service-all.jar` (36,183,802 bytes, non-zero). The generated notes list the merged
+pull requests #4 through #8.
+
+### Decisions
+
+**Annotated tag on the merge commit.** The tag carries a message and the commit it
+releases. It was created only after `CI` had built and started the artefact, so the
+published jar is the one that answered `GET /health` with `200`.
+
+**The release job does not rerun the tests.** It builds the fat jar, checks that it
+exists, and publishes it. The tagged commit already passed `CI`, including the
+packaged-server smoke test against PostgreSQL; repeating the suite in the release job
+would only delay publication.
+
+**Notes stay generated.** `gh release create --generate-notes` derives the notes from
+the pull requests and commits since the previous tag, so the change history remains
+the single source. The process is documented in the README "Releasing" section.
+
+### Open items
+
+- The release job still verifies only that the jar file exists; it does not start it.
+  The packaged-server check runs in `CI` for `main`, so a tag may only point at a
+  commit with a green `CI` run.
