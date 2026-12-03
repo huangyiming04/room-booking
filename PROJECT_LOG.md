@@ -386,3 +386,60 @@ cannot otherwise share a start.
 - The end-to-end "cancelled reservation disappears from the day listing" path still
   needs issue #3 to land; the query-level filter is already tested.
 - Raised service coverage floor is unchanged; revisit once cancellation lands.
+
+## 2026-12-03 - Cancellation: idempotent DELETE without deleting history
+
+Author: `huangyiming04`.
+Branch: `feat/cancel-reservation`, based on `bd0f40a`.
+
+### Scope and decisions
+
+`DELETE /reservations/{id}` now cancels a reservation through
+`JdbcReservationCancellation` and `CancelReservationRoute`. The row is updated, never
+deleted, so `GET /reservations/{id}` still returns it with `status: CANCELLED` while
+the day listing hides it through its existing `status = 'ACTIVE'` predicate.
+
+**One UPDATE without a status predicate.** The SQL is
+`UPDATE reservations SET status = 'CANCELLED' WHERE id = ?`. The route must
+distinguish an unknown id (`404`) from a repeated cancellation (`204`), and
+`executeUpdate()` reports whether a row matched. Filtering on `status = 'ACTIVE'`
+would make the second call match nothing and turn idempotency into `404`, which the
+contract forbids. PostgreSQL counts a matched row even when the assigned value is
+unchanged, so the same statement satisfies both requirements.
+
+**Cancelling after the start is allowed.** The frozen contract says nothing about the
+reservation's starting time, so this change adds no rule. A reservation whose interval
+has begun can be cancelled and returns `204`. A new rejection would be a contract
+change and is out of scope.
+
+**The route renders nothing on success.** `204` has no body by contract; the route
+does not look up or serialize the reservation. Invalid UUIDs keep the existing
+`400 validation_failed` path, unknown ids return `404`, and repository SQL failures
+follow the shared mapping through `respondRepositoryFailure`.
+
+**Contract artefacts drop `501`.** All four reservation operations are implemented, so
+the stale `501 NotImplemented` responses were removed from `contract/openapi.yaml` and
+the `501` rows from `docs/api.md`. The now-unused `notImplementedResponse` helper was
+deleted as well. Historical log entries keep their original wording.
+
+### Verification
+
+`./gradlew clean build` passes on JDK 25 with Docker running: 118 tests, no failures,
+errors or skips. The split is 15 domain tests, 55 CLI tests, 26 contract and
+serialization tests, and 22 PostgreSQL integration tests. The new cancellation cases
+cover 204 with an empty body, a repeated 204, unknown 404, missing token 401, a row
+retained as `CANCELLED`, repeated cancellation at the database layer, an unknown id,
+the exclusion constraint released for rebooking, absence from the day listing, and the
+HTTP cancel/rebook/list flows.
+
+ktlint passes and service line coverage is 82.73% (412 of 498 lines) against the 0.57
+floor, so no floor change was needed. Docker was not running at first, so the
+integration tests skipped and service coverage fell to 0.54, below the floor; starting
+Docker and rerunning `:service:test` executed all 22 integration tests and the floor
+passed.
+
+### Open items
+
+- CI runs the same integration suite on `ubuntu-latest`; confirm the pull request check
+  is green before merge.
+- Release tagging remains outside this task, as Issue #3 defines it.

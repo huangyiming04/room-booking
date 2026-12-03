@@ -264,6 +264,16 @@ class ContractTest {
         }
 
     @Test
+    fun `get with a malformed id returns 400 validation_failed`() =
+        testApplication {
+            configureTestApp()
+            val response = client.authorizedGet("/reservations/$MALFORMED_ID")
+
+            val error = assertError(response, HttpStatusCode.BadRequest, "validation_failed")
+            assertTrue(error.details.any { it.field == "id" && it.issue == "invalid_format" })
+        }
+
+    @Test
     fun `get existing reservation returns 200 with the reservation body`() =
         testApplication {
             val repository =
@@ -340,12 +350,68 @@ class ContractTest {
         }
 
     @Test
-    fun `cancel remains a 501 placeholder`() =
+    fun `cancel returns 204 with an empty body`() =
         testApplication {
-            configureTestApp()
+            val repository =
+                FakeReservationRepository(
+                    cancelHandler = { id -> id.value == RESERVATION_ID },
+                )
+            configureTestApp(repository)
             val response = client.authorizedDelete("/reservations/$RESERVATION_ID")
 
-            assertError(response, HttpStatusCode.NotImplemented, "not_implemented")
+            assertEquals(HttpStatusCode.NoContent, response.status)
+            assertEquals("", response.bodyAsText())
+        }
+
+    @Test
+    fun `cancelling an already cancelled reservation returns 204 again`() =
+        testApplication {
+            var calls = 0
+            val repository =
+                FakeReservationRepository(
+                    cancelHandler = { id ->
+                        assertEquals(RESERVATION_ID, id.value)
+                        calls += 1
+                        true
+                    },
+                )
+            configureTestApp(repository)
+
+            val first = client.authorizedDelete("/reservations/$RESERVATION_ID")
+            val second = client.authorizedDelete("/reservations/$RESERVATION_ID")
+
+            assertEquals(HttpStatusCode.NoContent, first.status)
+            assertEquals(HttpStatusCode.NoContent, second.status)
+            assertEquals("", second.bodyAsText())
+            assertEquals(2, calls)
+        }
+
+    @Test
+    fun `cancel of an unknown reservation returns 404`() =
+        testApplication {
+            configureTestApp(FakeReservationRepository(cancelHandler = { false }))
+            val response = client.authorizedDelete("/reservations/$RESERVATION_ID")
+
+            assertError(response, HttpStatusCode.NotFound, "not_found")
+        }
+
+    @Test
+    fun `cancel with a malformed id returns 400 validation_failed`() =
+        testApplication {
+            configureTestApp()
+            val response = client.authorizedDelete("/reservations/$MALFORMED_ID")
+
+            val error = assertError(response, HttpStatusCode.BadRequest, "validation_failed")
+            assertTrue(error.details.any { it.field == "id" && it.issue == "invalid_format" })
+        }
+
+    @Test
+    fun `cancel without a token returns 401`() =
+        testApplication {
+            configureTestApp()
+            val response = client.delete("/reservations/$RESERVATION_ID")
+
+            assertError(response, HttpStatusCode.Unauthorized, "unauthorized")
         }
 
     private fun ApplicationTestBuilder.configureTestApp(
@@ -440,5 +506,6 @@ class ContractTest {
 
     private companion object {
         const val RESERVATION_ID = "11111111-1111-1111-1111-111111111111"
+        const val MALFORMED_ID = "not-a-uuid"
     }
 }

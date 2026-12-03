@@ -5,51 +5,28 @@ HTTP API, a PostgreSQL schema and a command-line client.
 
 ## Status
 
-The repository is prepared for parallel business implementation:
+All four reservation endpoints are implemented end to end:
 
-- `GET /health`, `POST /reservations` and `GET /reservations/{id}` are implemented.
-- `DELETE /reservations/{id}` (cancel) is the remaining first-day task and still
-  returns `501 not_implemented`.
+- `GET /health` is public.
+- `POST /reservations`, `GET /reservations`, `GET /reservations/{id}` and
+  `DELETE /reservations/{id}` are served by the same application.
+- Cancellation is idempotent, keeps the row for history and returns `204`; an unknown
+  id returns `404`.
 - The PostgreSQL schema, Flyway migration, JDBC repository and the composition root
   are in place. Startup runs the migrations and injects the repository into routing.
 - The API contract, error envelope, contract tests and CI are in place.
 
-## Current parallel tasks
+## Current tasks
 
 Member A owns the CLI commands, exit codes and service-unavailability handling.
 See [`docs/cli.md`](docs/cli.md) for usage and
 [`docs/contributions/member-a-cli.md`](docs/contributions/member-a-cli.md) for the
-implementation report and handoff. The remaining server work is split below.
+implementation report and handoff.
 
-The remaining work is split into two tasks with disjoint file ownership. Neither
-task needs changes to the shared composition root, DTOs, build files or contract.
-
-### Task C - cancellation
-
-Implement the repository and route so `DELETE /reservations/{id}` cancels an active
-reservation idempotently and returns `204`, or `404` for an unknown id.
-
-Files owned by this task:
-
-- `service/src/main/kotlin/roombooking/service/CancelReservationRoute.kt`
-- `service/src/main/kotlin/roombooking/service/persistence/JdbcReservationCancellation.kt`
-- new test `JdbcReservationCancellationTest.kt` under `service/src/test/.../persistence/`
-
-### Task B - day listing
-
-Implement the repository query and route so `GET /reservations?resourceId=&date=`
-returns active reservations overlapping the UTC day, ordered by start time with
-`limit` and `offset`.
-
-Files owned by this task:
-
-- `service/src/main/kotlin/roombooking/service/ListReservationsRoute.kt`
-- `service/src/main/kotlin/roombooking/service/persistence/JdbcReservationDayQuery.kt`
-- new test `JdbcReservationDayQueryTest.kt` under `service/src/test/.../persistence/`
-
-The two tasks do not share editable files. `JdbcReservationRepository` already
-delegates to both helper classes, and `ReservationRoutes` already calls both route
-functions.
+The first-day server tasks are complete. Cancellation is documented in
+[`docs/contributions/member-c-cancel.md`](docs/contributions/member-c-cancel.md);
+day listing and its performance evidence are in
+[`docs/contributions/member-b-day-listing.md`](docs/contributions/member-b-day-listing.md).
 
 ## Quick start
 
@@ -83,8 +60,7 @@ curl http://localhost:8080/health
 ```
 
 The reservation endpoints require `Authorization: Bearer dev-token`. Creating,
-reading and listing reservations work end to end; cancellation returns `501` until
-its first-day task is done.
+reading, listing and cancelling reservations work end to end.
 
 ## Technology
 
@@ -155,8 +131,8 @@ coverage floors.
 | Layer | What it covers | Needs Docker | Where |
 | ----- | -------------- | ------------ | ----- |
 | Unit / client HTTP | Domain rules, time ranges, CLI parsing, Ktor stub request/response handling and failure mapping | No | `domain/src/test`, `cli/src/test` |
-| Contract | Health, auth, 201/400/401/404/409/422/500/501 bodies, validation details and response serialization | No | `service/src/test/.../ContractTest.kt`, `ReservationResponseTest.kt` |
-| Integration | Flyway, exclusion constraint, JDBC repository and the POST to GET HTTP flow against real PostgreSQL | Yes | `service/src/test/.../persistence`, `ReservationFlowIntegrationTest.kt` |
+| Contract | Health, auth, 201/204/400/401/404/409/422/500 bodies, validation details and response serialization | No | `service/src/test/.../ContractTest.kt`, `ReservationResponseTest.kt` |
+| Integration | Flyway, exclusion constraint, JDBC repository and the POST/GET/DELETE HTTP flows against real PostgreSQL | Yes | `service/src/test/.../persistence`, `ReservationFlowIntegrationTest.kt` |
 
 Useful commands:
 

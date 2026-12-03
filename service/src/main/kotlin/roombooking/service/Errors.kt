@@ -102,12 +102,6 @@ fun Application.installErrorHandling() {
 private fun toDetail(violation: Violation): ErrorDetail =
     ErrorDetail(field = violation.field, issue = violation.code, message = violation.message)
 
-fun notImplementedResponse(): ErrorResponse =
-    errorResponse(
-        code = "not_implemented",
-        message = "Reservation handlers are not implemented yet",
-    )
-
 suspend fun ApplicationCall.respondValidation(violations: List<RequestViolation>) {
     respond(
         HttpStatusCode.BadRequest,
