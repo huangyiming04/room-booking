@@ -1,0 +1,11 @@
+.gradle/
+build/
+out/
+.kotlin/
+.idea/
+*.iml
+*.ipr
+*.iws
+local.properties
+.env
+.DS_Store
