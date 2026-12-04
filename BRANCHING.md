@@ -55,7 +55,8 @@ behaviour changes in the same commit unless they cannot be separated.
 - The author never merges their own pull request. Another member merges it.
 - All CI checks must pass. A red build blocks the merge.
 - Resolve review comments before merging; do not merge with open questions.
-- Use squash merge so `main` keeps one commit per change.
+- Merge with a merge commit (Create a merge commit) so each pull request stays a
+  visible unit on `main`.
 - Update `docs/api.md` and `contract/openapi.yaml` together when the contract
   changes.
 - Keep pull requests small enough to review in one sitting.
