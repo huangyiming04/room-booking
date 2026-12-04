@@ -271,12 +271,13 @@ publish an unverified jar.
 - Commits follow Conventional Commits and contain one logical change.
 - Every pull request needs at least one approval from another team member. The
   author never merges their own pull request.
-- CI must be green before merging. Squash merge into `main`.
+- CI must be green before merging. Merge pull requests with a merge commit
+  (Create a merge commit) so each pull request stays a visible unit on `main`.
 - Use the pull request template and the task issue template.
 - Architectural decisions live in [`docs/decisions`](docs/decisions). Add a new ADR
   instead of rewriting an accepted one.
-- CODEOWNERS is intentionally not added yet because the owner handles are still
-  being decided; add it once they are.
+- `.github/CODEOWNERS` assigns at least two owners to every path, so a pull
+  request is never approved only by its author.
 
 See [`BRANCHING.md`](BRANCHING.md) for the full rules.
 
