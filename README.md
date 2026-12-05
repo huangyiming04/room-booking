@@ -281,6 +281,23 @@ publish an unverified jar.
 
 See [`BRANCHING.md`](BRANCHING.md) for the full rules.
 
+## Use of AI coding assistants
+
+Parts of the implementation, tests and documentation were drafted with AI coding
+assistants. They were used as a writing tool inside constraints set before the
+work started, not as a source of design:
+
+- The API contract (`docs/api.md`, `contract/openapi.yaml`) and the error envelope
+  were fixed first; generated code had to satisfy them, not the other way round.
+- Architecture and schema choices are recorded as ADRs in `docs/decisions`: Ktor,
+  the PostgreSQL range exclusion constraint, the three-module split. Each was
+  argued and accepted before implementation.
+- No generated change was merged on trust. Every pull request passed the build,
+  unit, contract and PostgreSQL integration tests, ktlint and the coverage floor,
+  and was approved by a member other than its author before merging.
+- Documentation and tests were checked against real command output. The
+  demonstration runs the packaged binary against a real schema, not mocks.
+
 ## Layout
 
 ```
