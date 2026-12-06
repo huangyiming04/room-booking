@@ -543,3 +543,31 @@ the single source. The process is documented in the README "Releasing" section.
 - The release job still verifies only that the jar file exists; it does not start it.
   The packaged-server check runs in `CI` for `main`, so a tag may only point at a
   commit with a green `CI` run.
+
+## 2026-12-05 - Corrected coverage measurements
+
+### Result
+
+`README.md` stated two incompatible service coverage figures: about 0.54 without the
+integration tests and 57.40% in the coverage table. Both were replaced with values
+measured on `main`, read from the `LINE` counters in each module's
+`build/reports/jacoco/test/jacocoTestReport.xml` after
+`.\gradlew.bat clean build --no-build-cache`:
+
+| Module | With Docker | Without Docker | Floor |
+| ------ | ----------- | -------------- | ----- |
+| `:domain` | 57.30% | 57.30% | 0.56 |
+| `:service` | 83.73% | 55.02% | 0.57 |
+| `:cli` | 93.28% | 93.28% | 0.44 |
+
+With the Docker engine running, the build and `jacocoTestCoverageVerification` both
+exited 0. With it stopped, the Testcontainers tests were skipped, `:service` dropped
+to 55.02%, and both commands exited 1 against the 0.57 floor. The table's old
+`:domain` figure of 56.82% was also stale; the measured value is 57.30%.
+
+### Decisions
+
+**Floors stay unchanged.** The service floor remains at 0.57 because the no-Docker
+configuration already fails it at 55.02%. Raising the floor would leave that
+configuration further below the limit, so it stays until the skipped tests no longer
+carry so much of the service measurement.

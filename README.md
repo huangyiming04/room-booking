@@ -33,10 +33,12 @@ day listing and its performance evidence are in
 Requirements:
 
 - JDK 25.
-- Docker with Compose for the local database and the integration tests. The `build`
-  task itself does not need Docker, but without it the integration tests are skipped,
-  which drops service line coverage to about 0.54 — below the 0.57 floor — so
-  `./gradlew jacocoTestCoverageVerification` fails locally. CI always runs them.
+- Docker with Compose for the local database and the integration tests. The tests
+  start their own PostgreSQL container with Testcontainers, so `docker compose up` is
+  not needed for them, but a running Docker engine is. Without it the integration
+  tests are skipped, service line coverage drops from 83.73% to 55.02%, and
+  `./gradlew jacocoTestCoverageVerification` fails against the 0.57 floor. CI always
+  runs the tests.
 
 ```bash
 cp .env.example .env
@@ -143,24 +145,33 @@ Useful commands:
 ./gradlew :service:test --tests "roombooking.service.persistence.*"
 ```
 
-Without Docker, the integration tests print a skip message and the rest of the
-build passes. CI runs on `ubuntu-latest`, which provides Docker, so the integration
-tests are not skipped there.
+Without Docker, the integration tests print a skip message and are skipped, but the
+build still fails at the `:service` coverage floor (see [Coverage](#coverage)). CI runs
+on `ubuntu-latest`, which provides Docker, so the integration tests are not skipped
+there.
 
 ### Coverage
 
-The coverage floors are line-coverage ratchets. They were measured on 2026-12-03
-and rounded down; raise them when coverage improves, never lower them.
+The coverage floors are line-coverage ratchets. Never lower them; raise them when
+coverage improves on both configurations.
 
-| Module | Measured line coverage | Floor |
-| ------ | ---------------------- | ----- |
-| `:domain` | 56.82% | 0.56 |
-| `:service` | 57.40% | 0.57 |
-| `:cli` | 93.28% | 0.44 |
+Measurements were taken on 2026-12-05 from `main` with
+`.\gradlew.bat clean build --no-build-cache`, reading the `LINE` counters in
+`build/reports/jacoco/test/jacocoTestReport.xml`. "With Docker" means the Docker
+engine was reachable, so the Testcontainers integration tests ran. "Without Docker"
+means the engine was stopped, so those tests were skipped. Coverage in `:domain` and
+`:cli` does not depend on Docker.
 
-The service measurement was taken without the integration tests, because Docker
-was not running locally. CI executes those tests and produces higher coverage, so
-the floor is safe on both machines.
+| Module | With Docker | Without Docker | Floor |
+| ------ | ----------- | -------------- | ----- |
+| `:domain` | 57.30% | 57.30% | 0.56 |
+| `:service` | 83.73% | 55.02% | 0.57 |
+| `:cli` | 93.28% | 93.28% | 0.44 |
+
+With Docker, `jacocoTestCoverageVerification` passes for every module. Without
+Docker, `:domain` and `:cli` still pass, but `:service` measures 55.02% against the
+0.57 floor, so the task fails. The floors are unchanged: the service floor cannot be
+raised while the no-Docker measurement remains below it.
 
 Reports:
 
