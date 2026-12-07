@@ -277,6 +277,9 @@ publish an unverified jar.
 
 ## Collaboration
 
+Track team tasks, assignees, and status on the
+[Room Booking project board](https://github.com/users/huangyiming04/projects/4).
+
 - Branch names use `feat/`, `fix/`, `test/`, `docs/`, `refactor/`, `chore/` or
   `ci/` prefixes and short hyphenated descriptions.
 - Commits follow Conventional Commits and contain one logical change.
